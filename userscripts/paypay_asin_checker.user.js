@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PayPay Flea Market ASIN Checker
 // @namespace    http://tampermonkey.net/
-// @version      3.4
+// @version      3.5
 // @description  PayPayフリマ出品中商品をlist.json(pmax)と照合して仕入れ候補を表示（ブランドID指定検索＋新着順ソート対応・実行進捗ログ(mfr_timing)＋完了時の入念調査自動連鎖に対応・メルカリ側からの自動連鎖起動(?auto_research=)に対応・カテゴリ巡回ボタン追加(2026-10-24・manufacturersシートとは別管理)・売り切れ深堀り分析ボタン追加(2026-11-03)・リピート検索(高速・実験)ボタン追加(2026-11-09)・発掘リサーチへの夜間自動連鎖を再除外(2026-11-12・実測で機能していないと判明)）
 // @match        https://paypayfleamarket.yahoo.co.jp/*
 // @grant        GM_xmlhttpRequest
@@ -154,9 +154,21 @@
             params.append('statuses', 'OPEN');
             const url = `https://paypayfleamarket.yahoo.co.jp/api/v1/search?${params}`;
 
-            const res = await fetch(url, { credentials: 'include' });
-            if (!res.ok) throw new Error(`HTTP ${res.status}`);
-            const data = await res.json();
+            // 2026-11-29：タイムアウトが無く、応答が途切れると巡回が黙って止まるおそれがあった
+            // （メルカリ側で11/27夜に実際に発生）。本文の受信まで15秒で打ち切る。
+            const ctrl = new AbortController();
+            const timer = setTimeout(() => ctrl.abort(), 15000);
+            let data;
+            try {
+                const res = await fetch(url, { credentials: 'include', signal: ctrl.signal });
+                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                data = await res.json();
+            } catch (e) {
+                if (e.name === 'AbortError') throw new Error('ヤフーフリマ応答なし（15秒）');
+                throw e;
+            } finally {
+                clearTimeout(timer);
+            }
 
             if (totalAvailable === null) totalAvailable = data.totalResultsAvailable || 0;
 
