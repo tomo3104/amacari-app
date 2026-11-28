@@ -1720,7 +1720,7 @@ async function undoLastReject(source) {
 const MISMATCH_REASONS = ["不一致", "型番違い", "部品・付属品だけ", "互換品・他社品", "型番の偶然一致"];
 
 // 2026-11-26：様子見（売れ行き待ち）。仕入れたばかりで売れ行きが分からない商品を、却下にも仕入候補にもせず流す。
-//   この出品は14日間出さない／同じASINの別出品は⭐優先から外して「様子見中」の印（Code.gs readWatchList_）。
+//   この出品は3日間出さない（11/29に14→3日・Code.gs WATCH_DAYS_）／同じASINの別出品は⭐優先から外して「様子見中」の印（Code.gs readWatchList_）。
 //   使いすぎて仕入れ対象が目減りしないよう、ボタンは仕入れ実績のあるASIN（AR・RT）のカードだけに出す。
 function canWatch(card, source) {
   // 11/27 ユーザー要望で常に表示（AR・RT）。以前は過去に仕入れ対象/購入済みのASINだけだった
