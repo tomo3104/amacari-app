@@ -319,6 +319,10 @@ body {
 
 .highlight-margin { background: #fde9e8; color: var(--red); }
 .highlight-roi { background: #e6f6fd; color: #0277bd; }
+/* 2026-11-29：仕入れ掛け率（仕入れ値÷Amazon価格）。数字が短いので幅は控えめに */
+.highlight-kake { flex: 0 0 72px; background: #eef0f3; color: #455a64; }
+.highlight-kake.kake-low  { background: #e5f5e8; color: #2e7d32; }
+.highlight-kake.kake-high { background: #fff1d6; color: #b26a00; }
 
 .card-grid {
   display: grid;

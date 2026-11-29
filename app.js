@@ -944,6 +944,7 @@ function buildCardEl(card) {
           <span class="label">ROI</span>
           <span class="value">${formatPercent(actualRoi)}${roiTargetText}</span>
         </div>
+        ${formatKakeBox(card.amazon_price, card.mercari_price)}
       </div>
       <div class="card-grid">
         <div><span>Amazon価格</span><span class="price-val" data-price="${card.amazon_price}">${formatYen(card.amazon_price)}</span><button class="recheck-price-btn no-swipe" data-row="${card.row}" data-asin="${escapeAttr(card.asin)}" data-model="${escapeAttr(card.model)}" aria-label="価格を再調査">🔄</button></div>
@@ -974,6 +975,20 @@ function buildCardEl(card) {
     </div>
   `;
   return el;
+}
+
+// 2026-11-29：仕入れ掛け率（仕入れ値 ÷ Amazon価格）。ユーザーの「利益不足」の却下は
+// 利益の金額より掛け率で決まっていた（判定データ：仕入れの約3/4が6割以下・7割以上は却下の方が多い）。
+// 自動では何も外さず、判断材料としてカードに出すだけ。7割以上は琥珀色・6割未満は緑。
+function formatKakeBox(amazonPrice, buyPrice) {
+  const a = Number(amazonPrice), b = Number(buyPrice);
+  if (!(a > 0) || !(b > 0)) return "";
+  const r = b / a;
+  const cls = r >= 0.7 ? "kake-high" : r < 0.6 ? "kake-low" : "";
+  return `<div class="highlight-box highlight-kake ${cls}">
+          <span class="label">掛け率</span>
+          <span class="value">${(r * 10).toFixed(1)}割</span>
+        </div>`;
 }
 
 // ---------- フリマウォッチ監視タブ：カードのレンダリング ----------
@@ -1071,6 +1086,7 @@ function buildFurimaCardEl(card) {
           <span class="label">ROI</span>
           <span class="value">${formatPercent(card.roi)}${fRoiTargetText}</span>
         </div>
+        ${formatKakeBox(card.amazon_price, card.price)}
       </div>
       <div class="card-grid">
         <div><span>Amazon価格</span><span class="price-val" data-price="${card.amazon_price}">${formatYen(card.amazon_price)}</span><button class="recheck-price-btn no-swipe" data-row="${card.row}" data-asin="${escapeAttr(card.asin)}" data-model="${escapeAttr(card.model)}" aria-label="価格を再調査">🔄</button></div>
