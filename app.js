@@ -1140,36 +1140,51 @@ function recalcFurimaWithNewPrice(card, newPrice) {
 // 手間が大きく結局そのまま却下されがちだったため廃止し、その場でSP-APIから
 // 最新のAmazon価格を取得するボタンに置き換えた（GAS側でprice_recheck_queue
 // シートにも積まれ、後でasin-tools/server.pyがlist.jsonへ反映する）。
-els.stack.addEventListener("click", async e => {
-  const btn = e.target.closest(".recheck-price-btn");
-  if (!btn) return;
-  e.stopPropagation();
-  if (btn.disabled) return;
-  const row = Number(btn.dataset.row);
-  const asin = btn.dataset.asin;
-  const model = btn.dataset.model;
-  const originalLabel = btn.textContent;
-  btn.disabled = true;
-  btn.textContent = "…";
-  try {
-    const res = await gasPost("recheckPrice", { asin, model });
-    const data = await res.json();
-    if (data.error || !data.price) {
-      alert(data.error || "価格を取得できませんでした");
-      return;
+// 2026-12-01：RT・発掘・RSのカードにも🔄が出ていたのに、押したときの処理がARにしか
+// つながっておらず、押しても何も起きなかった。同じ処理を4つのタブに付ける。
+// RT・RSのカードはhitsシート、発掘はdesc_hitsシートの行（kindでGAS側の書き込み先を分ける）。
+[
+  [els.stack, () => state.cards, () => renderStack(), "hits"],
+  [els.rtStack, () => state.rtCards, () => renderRtStack(), "hits"],
+  [els.rsStack, () => state.rsCards, () => renderRsStack(), "hits"],
+  [els.descStack, () => state.descCards, () => renderDescStack(), "desc"],
+].forEach(([stackEl, getCards, rerender, kind]) => {
+  stackEl.addEventListener("click", async e => {
+    const btn = e.target.closest(".recheck-price-btn");
+    if (!btn) return;
+    e.stopPropagation();
+    if (btn.disabled) return;
+    const row = Number(btn.dataset.row);
+    const asin = btn.dataset.asin;
+    const model = btn.dataset.model;
+    const originalLabel = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = "…";
+    try {
+      const res = await gasPost("recheckPrice", { asin, model });
+      const data = await res.json();
+      if (data.error || !data.price) {
+        alert(data.error || "価格を取得できませんでした");
+        return;
+      }
+      const card = getCards().find(c => Number(c.row) === row);
+      if (!card) return;
+      const before = Number(card.amazon_price);
+      const upd = recalcWithNewPrice(card, data.price);
+      Object.assign(card, upd);
+      await gasPost("updateAmazonPrice", { row, kind, ...upd });
+      rerender();
+      // 価格が同じだと画面が何も変わらず、押せていないように見えるので結果を出す
+      showToast(before === data.price
+        ? `Amazon価格は変わらず ${formatYen(data.price)} でした`
+        : `Amazon価格を ${formatYen(before)} → ${formatYen(data.price)} に更新しました`);
+    } catch (err) {
+      alert("価格再調査に失敗しました: " + err);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = originalLabel;
     }
-    const card = state.cards.find(c => c.row === row);
-    if (!card) return;
-    const upd = recalcWithNewPrice(card, data.price);
-    Object.assign(card, upd);
-    await gasPost("updateAmazonPrice", { row, ...upd });
-    renderStack();
-  } catch (err) {
-    alert("価格再調査に失敗しました: " + err);
-  } finally {
-    btn.disabled = false;
-    btn.textContent = originalLabel;
-  }
+  });
 });
 
 // FRタブ用：recheckPrice自体はAR/FR共通（ASIN指定でSP-APIから最新価格を取得する
