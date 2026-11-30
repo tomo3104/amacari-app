@@ -955,6 +955,12 @@ body {
 .dash-hero-value { font-size: 44px; font-weight: 800; line-height: 1.05; color: var(--navy); letter-spacing: -0.5px; }
 .dash-hero-goal { font-size: 14px; color: #6b6a66; font-weight: 600; }
 .dash-hero-meta { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-top: 6px; font-size: 13px; color: var(--navy); }
+/* 2026-12-01：目標のはしご（今の段を強調・上った段は✓） */
+.dash-stages { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; margin: 6px 0 8px; font-size: 12px; }
+.dash-stage { padding: 2px 8px; border-radius: 999px; background: #f0efec; color: #898781; font-weight: 600; }
+.dash-stage.is-passed { background: #e3f1e3; color: #006300; }
+.dash-stage.is-current { background: var(--navy); color: #fff; }
+.dash-stage-arrow { color: #c3c2b7; }
 .dash-up { color: #006300; font-weight: 700; }
 .dash-down { color: #b3261e; font-weight: 700; }
 

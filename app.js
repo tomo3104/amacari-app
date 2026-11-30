@@ -1990,7 +1990,7 @@ async function recordPurchase(card, source, input) {
       const isToday = input.date === todayYmd() && Number.isFinite(Number(r.profit));
       const before = isToday ? planTodayProfit().total : 0;
       planNoteBought(cardKey(card), r.profit, input.date);
-      if (isToday) planCelebrate(Number(r.profit), before, planTodayProfit().total);
+      if (isToday) planCelebrate(realProfit(r.profit), before, planTodayProfit().total);
     }
     // 2026-12-01追加：Amazonへの出品登録の結果（Code.gs createAmazonListing_）
     const L = r.listing;
@@ -1998,7 +1998,7 @@ async function recordPurchase(card, source, input) {
       ? `／Amazonに出品済み（SKU ${L.sku}・¥${Number(r.sellPrice).toLocaleString()}）`
       : `／Amazon出品は失敗：${L.message}（セラーセントラルで登録してください）`;
     showToast(r.duplicate ? "売上管理シートには記録済みです" :
-      `売上管理シート ${r.sheet}${r.created ? "（新しく作成）" : ""}${r.day ? `・${r.day}日` : ""} の${r.row}行目に記録・想定利益 ¥${Math.round(r.profit).toLocaleString()}${listingText}`,
+      `売上管理シート ${r.sheet}${r.created ? "（新しく作成）" : ""}${r.day ? `・${r.day}日` : ""} の${r.row}行目に記録・想定利益 ¥${Math.round(r.profit).toLocaleString()}（実売見込み ¥${Math.round(realProfit(r.profit)).toLocaleString()}）${listingText}`,
       !!(L && !L.ok));
   } catch (e) {
     showToast(`売上管理シートへの記録に失敗：${e.message}。シートに手で記入してください`, true);
@@ -2470,7 +2470,44 @@ function formatHitTime(dateStr) {
 // 1日あたりの値は「最後に記入した日まで」で割る（未記入の日で平均を下げない）。
 // 精査枚数は review_log（スワイプごとの記録。11/15〜11/22は検知日ベースの推定）。
 
-const DAILY_PROFIT_GOAL = 10000;
+// 2026-12-01：目標のはしご（ユーザー合意）。売上管理シートの想定利益は実際に売れた額より高く出る
+// （2025-12〜の仕入れ705個を注文と突き合わせたら、実際の利益は想定の約7割）。画面の利益は
+// すべて「実売見込み＝想定利益×REAL_PROFIT_FACTOR」で数え、目標も実売で置く。
+// いきなり1日1万円（実売）だと遠すぎてつらいので、今の実力（実売で月8〜10万）のすぐ上から段を上る。
+// どこかの月で今の段に届いたら、次の段に上がる（この端末に記録・下がらない）。
+// REAL_PROFIT_FACTOR は月1回くらい実際の売れ方で答え合わせして直す。
+const REAL_PROFIT_FACTOR = 0.7;
+const GOAL_STAGES = [150000, 200000, 250000, 300000]; // 月の利益（実売見込み）
+const FINAL_DAILY_GOAL = 10000;
+const GOAL_STAGE_KEY = "amacari_goal_stage";
+let DAILY_PROFIT_GOAL = 5000; // 今の段の1日あたり。dashModel() が段から決める
+let goalStageIndex = 0;
+
+function realProfit(v) { return (Number(v) || 0) * REAL_PROFIT_FACTOR; }
+
+// 売上管理シートの集計（想定利益）を実売見込みに直したコピーを返す
+function dashRealSales(sales) {
+  const days = (sales.days || []).map(x => ({
+    ...x, profit: realProfit(x.profit),
+    routes: Object.fromEntries(Object.entries(x.routes || {}).map(([r, v]) => [r, { ...v, profit: realProfit(v.profit) }])),
+  }));
+  const months = (sales.months || []).map(x => ({ ...x, profit: realProfit(x.profit) }));
+  return { ...sales, days, months };
+}
+
+// 今の段を決める：終わった月（今月より前）のうち、段の金額に届いた月があれば次の段へ
+function dashUpdateStage(months, monthKey) {
+  let idx = 0;
+  try { idx = Math.max(0, Number(localStorage.getItem(GOAL_STAGE_KEY)) || 0); } catch (e) {}
+  const best = Math.max(0, ...months.filter(x => x.month < monthKey).map(x => x.profit));
+  while (idx < GOAL_STAGES.length - 1 && best >= GOAL_STAGES[idx]) idx++;
+  try { localStorage.setItem(GOAL_STAGE_KEY, String(idx)); } catch (e) {}
+  goalStageIndex = idx;
+  DAILY_PROFIT_GOAL = Math.round(GOAL_STAGES[idx] / 30 / 100) * 100;
+  return { idx, monthly: GOAL_STAGES[idx], best };
+}
+function goalYenLabel(v) { return v % 10000 === 0 ? `${v / 10000}万円` : dashYen(v); }
+
 const DASH_ROUTE_ORDER = ["AR", "RT", "RR", "RS", "MR", "FR", "Amacari外"];
 const DASH_ROUTE_LABEL = {
   AR: "AR 自動リサーチ", RT: "RT リアルタイム", RR: "RR リピート", RS: "RS リピート検索",
@@ -2557,7 +2594,9 @@ function dashNiceMax(v) {
 // --- 集計（画面の数字はすべてここで作る） ---
 function dashModel(d) {
   const today = d.today;
-  const sales = d.sales || { days: [], months: [], lastEntryDate: "" };
+  // 2026-12-01：利益はすべて実売見込み（想定×REAL_PROFIT_FACTOR）で数える
+  const sales = dashRealSales(d.sales || { days: [], months: [], lastEntryDate: "" });
+  const stage = dashUpdateStage(sales.months, today.slice(0, 7));
   const reviews = d.reviews || { days: [], firstDate: "", reasons: { recent: {}, prior: {} }, sources: [] };
   const salesByDate = Object.fromEntries(sales.days.map(x => [x.date, x]));
   const revByDate = Object.fromEntries(reviews.days.map(x => [x.date, x]));
@@ -2597,7 +2636,7 @@ function dashModel(d) {
   }
 
   return {
-    d, today, sales, reviews, salesByDate, revByDate, last,
+    d, today, sales, reviews, salesByDate, revByDate, last, stage,
     monthKey, monthStart, thisMonth, monthDays,
     monthPerDay: monthDays ? thisMonth.profit / monthDays : 0,
     prevPerDay, win, prevWin,
@@ -2630,21 +2669,31 @@ function dashHeroHtml(m) {
   const range = m.monthDays
     ? `${dashMd(m.monthStart)}〜${dashMd(m.last)}（記入済み${m.monthDays}日）で ${dashYen(m.thisMonth.profit)}・${m.thisMonth.count}個`
     : "今月の記入はまだありません";
+  // 2026-12-01：目標のはしご。今の段を太く、上った段に✓、最終目標（1日1万円）は端に小さく
+  const [yy, mm] = m.monthKey.split("-").map(Number);
+  const dim = new Date(yy, mm, 0).getDate();
+  const forecast = m.monthPerDay * dim; // このペースで月末まで続けたら
+  const ladder = GOAL_STAGES.map((v, i) => {
+    const cls = i < m.stage.idx ? "is-passed" : i === m.stage.idx ? "is-current" : "";
+    return `<span class="dash-stage ${cls}">${i < m.stage.idx ? "✓ " : ""}${goalYenLabel(v)}</span>`;
+  }).join('<span class="dash-stage-arrow">›</span>');
   return `
     <section class="dash-card dash-hero">
-      <div class="dash-label">今月の1日あたり利益</div>
+      <div class="dash-label">今の段：月 ${goalYenLabel(m.stage.monthly)}（1日 ${dashYen(DAILY_PROFIT_GOAL)}）</div>
+      <div class="dash-stages">${ladder}</div>
       <div class="dash-hero-row">
         <span class="dash-hero-value">${dashYen(m.monthPerDay)}</span>
-        <span class="dash-hero-goal">／ 目標 ${dashYen(DAILY_PROFIT_GOAL)}</span>
+        <span class="dash-hero-goal">／日　目標 ${dashYen(DAILY_PROFIT_GOAL)}</span>
       </div>
       <div class="dash-meter" role="img" aria-label="目標の${Math.round(pct * 100)}%">
         <div class="dash-meter-fill${pct >= 1 ? " is-done" : ""}" style="width:${Math.min(100, pct * 100).toFixed(1)}%"></div>
       </div>
       <div class="dash-hero-meta">
         <span>目標の <strong>${Math.round(pct * 100)}%</strong></span>
+        ${m.monthDays ? `<span>このペースで月末 約${dashCompact(forecast)}円${forecast >= m.stage.monthly ? "（段クリア）" : ""}</span>` : ""}
         ${delta != null ? `<span class="${delta >= 0 ? "dash-up" : "dash-down"}">${delta >= 0 ? "▲" : "▼"} 先月比 ${delta >= 0 ? "+" : "−"}${dashYen(Math.abs(delta))}/日</span>` : ""}
       </div>
-      <p class="dash-sub">${range}</p>
+      <p class="dash-sub">${range}。利益はすべて実売見込み（売上管理シートの想定利益×${REAL_PROFIT_FACTOR}。実際の売れ方は想定の約7割だったため）。どこかの月で今の段に届いたら次の段に上がります。最終目標は1日 ${dashYen(FINAL_DAILY_GOAL)}。</p>
     </section>`;
 }
 
@@ -2708,21 +2757,26 @@ function planCardEv(card) {
 // 今日の仕入れ（想定利益）：売上管理シートの集計＋集計より後にこの端末で仕入確定した分
 function planTodayProfit(log) {
   log = log || readPlanLog();
-  if (!dashData) return { known: false, total: log.bought.reduce((s, b) => s + b.profit, 0), late: 0 };
+  if (!dashData) return { known: false, total: log.bought.reduce((s, b) => s + realProfit(b.profit), 0), late: 0 };
   const m = dashModel(dashData);
-  const sheet = (m.salesByDate[m.today] || {}).profit || 0;
-  const late = log.bought.filter(b => b.at >= (dashData.generatedAt || "")).reduce((s, b) => s + b.profit, 0);
+  const sheet = (m.salesByDate[m.today] || {}).profit || 0; // dashModelで実売見込みに直してある
+  // log.bought は想定利益で記録しているので実売見込みに直す
+  const late = log.bought.filter(b => b.at >= (dashData.generatedAt || "")).reduce((s, b) => s + realProfit(b.profit), 0);
   return { known: true, total: sheet + late, late, sheet };
 }
 
-// 2026-11-26 ①：1万円のリングゲージ。3千・5千・7千円の区切りで色が変わり、届いたら金色。
-const PLAN_MILESTONES = [3000, 5000, 7000];
+// 2026-11-26 ①：目標のリングゲージ。目標の3割・5割・7割の区切りで色が変わり、届いたら金色。
+// （2026-12-01：目標が段によって変わるので、区切りも目標に対する割合にした）
+function planMilestones() {
+  return [0.3, 0.5, 0.7].map(r => Math.round(DAILY_PROFIT_GOAL * r / 100) * 100);
+}
 let planRingLastP = 0; // 前回表示した割合（ここから伸ばすアニメーションにする）
 function planRingStage(profit) {
+  const [m1, m2, m3] = planMilestones();
   if (profit >= DAILY_PROFIT_GOAL) return "done";
-  if (profit >= 7000) return "s3";
-  if (profit >= 5000) return "s2";
-  if (profit >= 3000) return "s1";
+  if (profit >= m3) return "s3";
+  if (profit >= m2) return "s2";
+  if (profit >= m1) return "s1";
   return "s0";
 }
 function planRingHtml(profit, size) {
@@ -2731,7 +2785,7 @@ function planRingHtml(profit, size) {
   const r = (size - stroke) / 2 - 2;
   const c = 2 * Math.PI * r;
   const p = Math.max(0, Math.min(1, profit / DAILY_PROFIT_GOAL));
-  const ticks = PLAN_MILESTONES.map(v => {
+  const ticks = planMilestones().map(v => {
     const a = (v / DAILY_PROFIT_GOAL) * 2 * Math.PI - Math.PI / 2;
     const r1 = r - stroke / 2 - 1, r2 = r + stroke / 2 + 1;
     const cx = size / 2, cy = size / 2;
@@ -2763,7 +2817,7 @@ function planRingAnimate(root) {
   });
 }
 function planNextMilestone(profit) {
-  const v = [...PLAN_MILESTONES, DAILY_PROFIT_GOAL].find(x => profit < x);
+  const v = [...planMilestones(), DAILY_PROFIT_GOAL].find(x => profit < x);
   return v ? { value: v, left: v - profit } : null;
 }
 
@@ -2777,11 +2831,11 @@ function planCelebrate(added, before, after) {
     el.addEventListener("click", () => el.classList.add("hidden"));
     document.body.appendChild(el);
   }
-  const crossed = [...PLAN_MILESTONES, DAILY_PROFIT_GOAL].filter(v => before < v && after >= v).pop();
+  const crossed = [...planMilestones(), DAILY_PROFIT_GOAL].filter(v => before < v && after >= v).pop();
   const done = after >= DAILY_PROFIT_GOAL;
   const next = planNextMilestone(after);
   const msg = done
-    ? (crossed === DAILY_PROFIT_GOAL ? "今日の目標 1万円 達成！" : `今日は目標から +${dashYen(after - DAILY_PROFIT_GOAL)}`)
+    ? (crossed === DAILY_PROFIT_GOAL ? `今日の目標 ${dashYen(DAILY_PROFIT_GOAL)} 達成！` : `今日は目標から +${dashYen(after - DAILY_PROFIT_GOAL)}`)
     : crossed ? `${dashYen(crossed)} ライン突破！` : `今日あと ${dashYen(DAILY_PROFIT_GOAL - after)}`;
   const sub = !done && next ? `次の区切り ${dashYen(next.value)} まで あと ${dashYen(next.left)}` : "";
   planRingLastP = Math.max(0, Math.min(1, before / DAILY_PROFIT_GOAL));
@@ -2841,7 +2895,8 @@ function buildTodayPlan(remaining) {
   for (const c of cands) {
     if (seen.has(c.card.asin)) continue;
     seen.add(c.card.asin);
-    if (sum < remaining && picks.length < PLAN_MAX_PICKS) { picks.push(c); sum += c.profit; }
+    // 2026-12-01：「あと○円」は実売見込みなので、カードの差益（想定）も実売見込みに直して足す
+    if (sum < remaining && picks.length < PLAN_MAX_PICKS) { picks.push(c); sum += realProfit(c.profit); }
     else if (spare.length < PLAN_SPARE) spare.push(c);
     else break;
   }
@@ -2854,7 +2909,7 @@ function dashPlanHtml(m) {
   const tp = planTodayProfit(log);
   const todayProfit = tp.total, lateProfit = tp.late;
   const remaining = Math.max(0, DAILY_PROFIT_GOAL - todayProfit);
-  const head = `今日の仕入れ ${dashYen(todayProfit)}（売上管理シートの想定利益${lateProfit ? `・うち直近の仕入確定 ${dashYen(lateProfit)}` : ""}）`;
+  const head = `今日の仕入れ ${dashYen(todayProfit)}（実売見込み＝売上管理シートの想定利益×${REAL_PROFIT_FACTOR}${lateProfit ? `・うち直近の仕入確定 ${dashYen(lateProfit)}` : ""}）。今の段は月 ${goalYenLabel(GOAL_STAGES[goalStageIndex])}＝1日 ${dashYen(DAILY_PROFIT_GOAL)}`;
   // ③ 今日この端末で精査したカードの見込み（山に戻した＝取り消した分は数えない）
   const poolKeys = new Set(state.cards.concat(state.rtCards || []).map(cardKey));
   const evKeys = Object.keys(log.ev || {}).filter(k => !poolKeys.has(k));
@@ -2938,7 +2993,7 @@ function dashPlanHtml(m) {
       ${progHtml}
       ${plan.picks.length ? `
         <button id="plan-start-btn" class="dash-plan-start">▶ プランの順に精査する（${plan.picks.length + plan.spare.length}枚を山の先頭へ）</button>
-        <p class="dash-plan-sum">この${plan.picks.length}枚を全部買えたら <b>+${dashYen(plan.sum)}</b>${reach ? "（目標に届く）" : `（あと${dashYen(remaining - plan.sum)}足りない）`}<br>
+        <p class="dash-plan-sum">この${plan.picks.length}枚を全部買えたら 実売見込み <b>+${dashYen(plan.sum)}</b>${reach ? "（目標に届く）" : `（あと${dashYen(remaining - plan.sum)}足りない）`}<br>
           仕入れ資金 ${dashYen(capital)}${avgDays != null ? `・平均 約${avgDays}日で回収` : ""}</p>
         <ol class="dash-plan">${plan.picks.map(row).join("")}</ol>
         ${plan.spare.length ? `<div class="dash-plan-spare-head">精査で落ちたときの予備</div><ol class="dash-plan is-spare">${plan.spare.map(row).join("")}</ol>` : ""}`
@@ -3055,7 +3110,7 @@ function dashTodoHtml(m) {
     items.push({
       lv: left > 0 ? "do" : "good",
       text: left > 0 ? `今日の精査はあと ${left.toLocaleString()}枚 が目安です` : "今日の精査は目安の枚数に届きました",
-      sub: `今日 ${m.todayReviews.toLocaleString()}枚 ／ 目安 ${need.toLocaleString()}枚（今の仕入れ率と1個の利益で1万円に届く枚数）`,
+      sub: `今日 ${m.todayReviews.toLocaleString()}枚 ／ 目安 ${need.toLocaleString()}枚（今の仕入れ率と1個の利益で今の段の1日 ${dashYen(DAILY_PROFIT_GOAL)} に届く枚数）`,
     });
   }
   const p = m.d.pending || {};
@@ -3112,7 +3167,7 @@ function dashLeverHtml(m) {
   if (g && g > 1) {
     need = `
       <div class="dash-need">
-        <div class="dash-need-head">1万円に届くには、どれか1つなら <strong>${g.toFixed(1)}倍</strong> に</div>
+        <div class="dash-need-head">1日 ${dashYen(DAILY_PROFIT_GOAL)} に届くには、どれか1つなら <strong>${g.toFixed(1)}倍</strong> に</div>
         <ul>
           <li><span>精査</span><b>${Math.ceil(w.revPerDay * g).toLocaleString()}枚/日</b></li>
           <li><span>仕入れ率</span><b>${(w.rate * g * 100).toFixed(2)}%</b></li>
@@ -3168,7 +3223,7 @@ function dashDailyHtml(m) {
     <section class="dash-card">
       <h3 class="dash-title">日別の利益（直近4週間）</h3>
       <div class="dash-chart">
-        ${dashBarSvg(profitItems, { goal: DAILY_PROFIT_GOAL, goalLabel: "目標 1万", yen: true })}
+        ${dashBarSvg(profitItems, { goal: DAILY_PROFIT_GOAL, goalLabel: `目標 ${dashCompact(DAILY_PROFIT_GOAL)}`, yen: true })}
         <p class="dash-tip">棒をタップすると金額が出ます。灰色の帯は売上管理シートが未記入の日です。</p>
       </div>
       ${revItems.length ? `
@@ -3271,7 +3326,7 @@ function dashPaceHtml(m) {
         <svg class="dash-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="今月の累計利益と目標ペース">${parts.join("")}</svg>
         <p class="dash-tip">${m.monthDays ? `${dashMd(m.last)}時点で目標ペースより ${gap >= 0 ? "+" : "−"}${dashYen(Math.abs(gap))}。線をタップすると日ごとの累計が出ます。` : "今月の記入はまだありません。"}</p>
       </div>
-      <div class="dash-legend"><span><i style="background:${DASH_COLOR.bar}"></i>実績（売上管理シートの想定利益）</span><span><i style="background:${DASH_COLOR.muted}"></i>目標ペース（1日1万円）</span></div>
+      <div class="dash-legend"><span><i style="background:${DASH_COLOR.bar}"></i>実績（実売見込み＝想定利益×${REAL_PROFIT_FACTOR}）</span><span><i style="background:${DASH_COLOR.muted}"></i>目標ペース（今の段・1日 ${dashYen(DAILY_PROFIT_GOAL)}）</span></div>
     </section>`;
 }
 
