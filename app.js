@@ -1977,8 +1977,14 @@ async function recordPurchase(card, source, input) {
       planNoteBought(cardKey(card), r.profit, input.date);
       if (isToday) planCelebrate(Number(r.profit), before, planTodayProfit().total);
     }
+    // 2026-12-01追加：Amazonへの出品登録の結果（Code.gs createAmazonListing_）
+    const L = r.listing;
+    const listingText = !L ? "" : L.ok
+      ? `／Amazonに出品済み（SKU ${L.sku}・¥${Number(r.sellPrice).toLocaleString()}）`
+      : `／Amazon出品は失敗：${L.message}（セラーセントラルで登録してください）`;
     showToast(r.duplicate ? "売上管理シートには記録済みです" :
-      `売上管理シート ${r.sheet}${r.created ? "（新しく作成）" : ""}${r.day ? `・${r.day}日` : ""} の${r.row}行目に記録・想定利益 ¥${Math.round(r.profit).toLocaleString()}`);
+      `売上管理シート ${r.sheet}${r.created ? "（新しく作成）" : ""}${r.day ? `・${r.day}日` : ""} の${r.row}行目に記録・想定利益 ¥${Math.round(r.profit).toLocaleString()}${listingText}`,
+      !!(L && !L.ok));
   } catch (e) {
     showToast(`売上管理シートへの記録に失敗：${e.message}。シートに手で記入してください`, true);
   }
