@@ -2651,6 +2651,7 @@ function renderDashboard(d) {
     `集計 ${d.generatedAt}（10分ごとに更新・↻で今すぐ）` + ((d.errors || []).length ? ` ／ 一部読めませんでした：${d.errors.join("、")}` : "");
   document.getElementById("dash-body").innerHTML = [
     dashHeroHtml(m),
+    dashMoneyHtml(m),
     dashTodoHtml(m),
     dashLeverHtml(m),
     dashDailyHtml(m),
@@ -2694,6 +2695,41 @@ function dashHeroHtml(m) {
         ${delta != null ? `<span class="${delta >= 0 ? "dash-up" : "dash-down"}">${delta >= 0 ? "▲" : "▼"} 先月比 ${delta >= 0 ? "+" : "−"}${dashYen(Math.abs(delta))}/日</span>` : ""}
       </div>
       <p class="dash-sub">${range}。利益はすべて実売見込み（売上管理シートの想定利益×${REAL_PROFIT_FACTOR}。実際の売れ方は想定の約7割だったため）。どこかの月で今の段に届いたら次の段に上がります。最終目標は1日 ${dashYen(FINAL_DAILY_GOAL)}。</p>
+    </section>`;
+}
+
+// --- お金（2026-12-01）：仕入金額・売上・利益・ROI を今月と先月で ---
+// 仕入金額は実際に払った額なので1つ。売上・利益・ROIは「想定」（売上管理シート）と
+// 「実売見込み」を並べる。2025-12〜の仕入れ583個を注文と突き合わせた結果、実際の売値は
+// 想定の88%（金額の重みつき）、利益は想定の70%だった。
+const REAL_REVENUE_FACTOR = 0.88;
+function dashMoneyHtml(m) {
+  const raw = (m.d.sales && m.d.sales.months) || [];
+  if (!raw.length || raw.every(x => x.revenue == null)) return ""; // GASが古い版のとき
+  const cur = raw.find(x => x.month === m.monthKey);
+  const prevKey = dashAddDays(m.monthStart, -1).slice(0, 7);
+  const prev = raw.find(x => x.month === prevKey);
+  const cols = [
+    { label: `今月${m.monthDays ? `（〜${dashMd(m.last)}）` : ""}`, x: cur },
+    { label: `先月（${Number(prevKey.slice(5))}月）`, x: prev },
+  ].filter(c => c.x && c.x.count);
+  if (!cols.length) return "";
+  const pair = (est, real, fmt) => `<div class="dash-money-est">想定 ${fmt(est)}</div><div class="dash-money-real">見込み <b>${fmt(real)}</b></div>`;
+  const pct = v => (Number.isFinite(v) ? `${Math.round(v * 100)}%` : "−");
+  const rows = [
+    { name: "仕入金額", cells: cols.map(c => `<b>${dashYen(c.x.cost)}</b><div class="dash-money-est">${c.x.count}個</div>`) },
+    { name: "売上", cells: cols.map(c => pair(c.x.revenue, c.x.revenue * REAL_REVENUE_FACTOR, dashYen)) },
+    { name: "利益", cells: cols.map(c => pair(c.x.profit, realProfit(c.x.profit), dashYen)) },
+    { name: "ROI", cells: cols.map(c => pair(c.x.profit / c.x.cost, realProfit(c.x.profit) / c.x.cost, pct)) },
+  ];
+  return `
+    <section class="dash-card">
+      <h3 class="dash-title">お金（仕入れた月で集計）</h3>
+      <table class="rt-log-table dash-money">
+        <thead><tr><th></th>${cols.map(c => `<th>${c.label}</th>`).join("")}</tr></thead>
+        <tbody>${rows.map(r => `<tr><th>${r.name}</th>${r.cells.map(v => `<td>${v}</td>`).join("")}</tr>`).join("")}</tbody>
+      </table>
+      <p class="dash-sub">想定＝売上管理シート（仕入れた時のカート価格）。見込み＝実際の売れ方で直した額（売上は想定×${REAL_REVENUE_FACTOR}・利益は×${REAL_PROFIT_FACTOR}）。ROI＝利益÷仕入金額。売れるまで平均3〜4週間かかるので、今月仕入れた分の多くはまだ売れていません。</p>
     </section>`;
 }
 

@@ -961,6 +961,11 @@ body {
 .dash-stage.is-passed { background: #e3f1e3; color: #006300; }
 .dash-stage.is-current { background: var(--navy); color: #fff; }
 .dash-stage-arrow { color: #c3c2b7; }
+/* 2026-12-01：お金の欄（想定は小さく灰色、見込みを主に） */
+.dash-money th, .dash-money td { text-align: right; vertical-align: top; }
+.dash-money tbody th { text-align: left; white-space: nowrap; }
+.dash-money-est { font-size: 11px; color: #898781; }
+.dash-money-real { font-size: 13px; }
 .dash-up { color: #006300; font-weight: 700; }
 .dash-down { color: #b3261e; font-weight: 700; }
 
