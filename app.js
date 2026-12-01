@@ -2944,7 +2944,11 @@ function dashPlanHtml(m) {
   // 集計より後にこの端末で仕入確定した分（集計にはまだ入っていない）も足す
   const tp = planTodayProfit(log);
   const todayProfit = tp.total, lateProfit = tp.late;
-  const remaining = Math.max(0, DAILY_PROFIT_GOAL - todayProfit);
+  // 2026-12-01：今の段（例 1日5,000円）に届いても止めず、最終目標（1日1万円）までは「上積み」としてカードを出し続ける
+  //   （段に届いた日にプランが空になり、調子のいい日の勢いを止めていたため）
+  const stageDone = todayProfit >= DAILY_PROFIT_GOAL;
+  const target = stageDone ? Math.max(FINAL_DAILY_GOAL, DAILY_PROFIT_GOAL) : DAILY_PROFIT_GOAL;
+  const remaining = Math.max(0, target - todayProfit);
   const head = `今日の仕入れ ${dashYen(todayProfit)}（実売見込み＝売上管理シートの想定利益×${REAL_PROFIT_FACTOR}${lateProfit ? `・うち直近の仕入確定 ${dashYen(lateProfit)}` : ""}）。今の段は月 ${goalYenLabel(GOAL_STAGES[goalStageIndex])}＝1日 ${dashYen(DAILY_PROFIT_GOAL)}`;
   // ③ 今日この端末で精査したカードの見込み（山に戻した＝取り消した分は数えない）
   const poolKeys = new Set(state.cards.concat(state.rtCards || []).map(cardKey));
@@ -2961,7 +2965,10 @@ function dashPlanHtml(m) {
       ${planRingHtml(todayProfit)}
       <div class="plan-goal-text">
         ${remaining <= 0
-          ? `<div class="dash-plan-done">✓ 今日の目標 ${dashYen(DAILY_PROFIT_GOAL)} に届きました</div>`
+          ? `<div class="dash-plan-done">✓ 今日 ${dashYen(target)} に届きました</div>`
+          : stageDone
+          ? `<div class="dash-plan-done">✓ 今日の段 ${dashYen(DAILY_PROFIT_GOAL)} に届きました</div>
+             <div class="dash-plan-goal">ここからは上積み：${dashYen(target)} まで あと <strong>${dashYen(remaining)}</strong></div>`
           : `<div class="dash-plan-goal">今日あと <strong>${dashYen(remaining)}</strong></div>
              ${next && next.value < DAILY_PROFIT_GOAL ? `<div class="plan-goal-next">次の区切り ${dashYen(next.value)} まで あと ${dashYen(next.left)}</div>` : ""}`}
         <p class="dash-sub">${head}</p>
@@ -3029,7 +3036,7 @@ function dashPlanHtml(m) {
       ${progHtml}
       ${plan.picks.length ? `
         <button id="plan-start-btn" class="dash-plan-start">▶ プランの順に精査する（${plan.picks.length + plan.spare.length}枚を山の先頭へ）</button>
-        <p class="dash-plan-sum">この${plan.picks.length}枚を全部買えたら 実売見込み <b>+${dashYen(plan.sum)}</b>${reach ? "（目標に届く）" : `（あと${dashYen(remaining - plan.sum)}足りない）`}<br>
+        <p class="dash-plan-sum">この${plan.picks.length}枚を全部買えたら 実売見込み <b>+${dashYen(plan.sum)}</b>${reach ? (stageDone ? `（${dashYen(target)}に届く）` : "（今日の段に届く）") : `（あと${dashYen(remaining - plan.sum)}足りない）`}<br>
           仕入れ資金 ${dashYen(capital)}${avgDays != null ? `・平均 約${avgDays}日で回収` : ""}</p>
         <ol class="dash-plan">${plan.picks.map(row).join("")}</ol>
         ${plan.spare.length ? `<div class="dash-plan-spare-head">精査で落ちたときの予備</div><ol class="dash-plan is-spare">${plan.spare.map(row).join("")}</ol>` : ""}`
