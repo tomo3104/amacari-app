@@ -3841,6 +3841,30 @@ function resetPageZoom() {
 }
 window.addEventListener("pageshow", e => { if (e.persisted) resetPageZoom(); });
 
+// 2026-12-03：PC（マウス操作）では外部リンクを裏の新しいタブで開き、Amacariの画面に留まる。
+// ユーザーの依頼「PCで操作するのでリンクは別タブ・非アクティブで開きたい」。
+// Ctrl（MacはCmd）付きクリックを作って渡すとChromeは背面タブで開く。iPhoneは今までどおり同じタブ。
+const IS_DESKTOP_POINTER = !!(window.matchMedia && window.matchMedia("(hover: hover) and (pointer: fine)").matches);
+if (IS_DESKTOP_POINTER) {
+  document.addEventListener("click", e => {
+    if (!e.isTrusted || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+    const a = e.target.closest && e.target.closest("a[href]");
+    if (!a) return;
+    let url;
+    try { url = new URL(a.href, location.href); } catch (_) { return; }
+    if (!/^https?:$/.test(url.protocol) || url.origin === location.origin) return;
+    e.preventDefault();
+    const isMac = /Mac/i.test(navigator.platform || "");
+    const tmp = document.createElement("a");
+    tmp.href = url.href;
+    tmp.rel = "noopener";
+    tmp.style.display = "none";
+    document.body.appendChild(tmp);
+    tmp.dispatchEvent(new MouseEvent("click", { bubbles: false, cancelable: true, view: window, ctrlKey: !isMac, metaKey: isMac }));
+    tmp.remove();
+  }, true);
+}
+
 // ---------- 起動 ----------
 
 if ("serviceWorker" in navigator) {
