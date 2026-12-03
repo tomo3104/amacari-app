@@ -2783,13 +2783,12 @@ const PLAN_MIN_PROFIT = 500;
 const PLAN_THIN_MAX_DAYS = 15;
 const PLAN_MAX_PICKS = 12;
 const PLAN_SPARE = 5;
-// 2026-12-03：枠の混ぜ方。0=⭐優先・1=🔄高回転・薄利・2=通常。10枚で優先6・通常3・薄利1（ユーザー案を元に、
-// 通常に速くて差益の大きいカードが多いため通常を少し厚く）。1〜2週間後に枠ごとの仕入れ数と売れた日数で見直す。
-const PLAN_SLOT_PATTERN = [0, 0, 2, 0, 1, 0, 2, 0, 0, 2];
-const PLAN_FALLBACK_ORDER = [0, 2, 1]; // その枠が空のときに埋める順
-const PLAN_SLOW_DAYS = 30;  // 売れる目安がこれを超えるカードは…
-const PLAN_MAX_SLOW = 2;    // …プラン（本命）に2枚まで
-const PLAN_MAX_UNKNOWN = 1; // 売れる目安が分からないカード（優先だけ入る）は1枚まで
+// 2026-12-03：利益と回転のバランスで選ぶ（planScore）。数字は仮。1〜2週間後に実際に売れた日数と利益で見直す。
+const PLAN_FAST_DAYS = 15;        // 売れる目安がこれ以内なら回転の割引なし
+const PLAN_AVG_DAYS_MAX = 20;     // プラン全体の平均の売れる目安の上限（在庫を抱え込まない）
+const PLAN_PRIORITY_BOOST = 1.3;  // 優先カードの点数の上げ幅（過去の仕入れ率が高い分）
+const PLAN_UNKNOWN_DAYS = 30;     // 売れる目安が分からないカードはこの日数として扱う
+const PLAN_MIN_PICKS = 5;         // 目標に届いても最低この枚数は出す（精査で多くが却下されるため）
 
 // 2026-11-24追加：プランの進み具合をこの端末に記録する（日付が変わるとリセット）。
 //   shown：今日プランに出したカード／judged：その判定／bought：今日この端末で仕入確定した想定利益
@@ -3003,58 +3002,54 @@ function buildTodayPlan(remaining) {
     const tier = card.priority ? 0 : card.thin_fast ? 1 : 2;
     cands.push({ card, src, tier, ...f });
   }));
-  // 2026-11-26：🔄高回転・薄利の枠は「1か月以内に確実に売れる」ものから並べる（ユーザー希望：薄利は回転が担保されていないと不安）。
-  //   売れる目安の短い順。同じ日数なら月利回りの高い順。
-  cands.sort((a, b) => a.tier - b.tier
-    || (a.tier === 1 ? (a.days ?? 999) - (b.days ?? 999) : 0)
-    || (a.monthly == null) - (b.monthly == null)
-    || (b.monthly || 0) - (a.monthly || 0)
-    || b.profit - a.profit);
-  // 2026-12-03：枠を順に埋めるのをやめ、PLAN_SLOT_PATTERN の順（優先6・通常3・薄利1）で混ぜる。
-  //   ユーザーの心配：優先だけで組むと回転が遅い商品に偏るおそれ（月30万を在庫を抱えず・薄利にもならないバランスで）。
+  // 2026-12-03：枠（優先→薄利→通常）の順に埋めるのをやめ、1枚ごとの点数で選ぶ。
+  //   ユーザーの考え：比率で分けたいのではなく、利益（薄利にしない）と回転（在庫を抱え込まない）のバランスをとりたい。月30万が目標。
+  //   点数＝差益 × 回転の割引 × 当たりやすさ（planScore）。プラン全体の平均の売れる目安は PLAN_AVG_DAYS_MAX 日以内に保つ。
   //   12/3時点では通常カードにも「15日以内に売れて差益が大きい」ものが多い（通常92枚中43枚）のに、
   //   優先3〜4枚で目標に届いてしまい通常は一度もプランに入っていなかった。
-  //   その枠にカードが無ければほかの枠から埋める。回転の歯止め：目安31日以上は2枚まで・目安不明は1枚まで（予備は別に数える）。
-  const queues = [[], [], []];
-  cands.forEach(c => queues[c.tier].push(c));
+  cands.forEach(c => { c.score = planScore(c); });
+  cands.sort((a, b) => b.score - a.score || b.profit - a.profit);
   const picks = [], spare = [];
   let sum = 0;
-  const caps = { picks: { slow: 0, unknown: 0 }, spare: { slow: 0, unknown: 0 } };
-  const allowed = (c, cap) => {
-    if (seen.has(c.card.asin)) return false;
-    if (c.days == null) return cap.unknown < PLAN_MAX_UNKNOWN;
-    if (c.days > PLAN_SLOW_DAYS) return cap.slow < PLAN_MAX_SLOW;
-    return true;
+  const pickDays = [];
+  const avgOk = (list, c) => {
+    const d = planDaysForAvg(c);
+    const all = list.concat([d]);
+    return all.reduce((s, x) => s + x, 0) / all.length <= PLAN_AVG_DAYS_MAX;
   };
-  const take = (tier, cap) => {
-    const order = [tier, ...PLAN_FALLBACK_ORDER.filter(t => t !== tier)];
-    for (const t of order) {
-      const q = queues[t];
-      const i = q.findIndex(c => allowed(c, cap));
-      if (i >= 0) {
-        const [c] = q.splice(i, 1);
-        seen.add(c.card.asin);
-        if (c.days == null) cap.unknown++;
-        else if (c.days > PLAN_SLOW_DAYS) cap.slow++;
-        return c;
-      }
-    }
-    return null;
-  };
-  let slot = 0;
   // 2026-12-01：「あと○円」は実売見込みなので、カードの差益（想定）も実売見込みに直して足す
-  while (sum < remaining && picks.length < PLAN_MAX_PICKS) {
-    const c = take(PLAN_SLOT_PATTERN[slot++ % PLAN_SLOT_PATTERN.length], caps.picks);
-    if (!c) break;
+  for (const c of cands) {
+    // 精査で多くが却下されるので、目標に届いても最低 PLAN_MIN_PICKS 枚は出す
+    if ((sum >= remaining && picks.length >= PLAN_MIN_PICKS) || picks.length >= PLAN_MAX_PICKS) break;
+    if (seen.has(c.card.asin)) continue;
+    if (!avgOk(pickDays, c)) continue;
+    seen.add(c.card.asin);
     picks.push(c);
+    pickDays.push(planDaysForAvg(c));
     sum += realProfit(c.profit);
   }
-  while (spare.length < PLAN_SPARE) {
-    const c = take(PLAN_SLOT_PATTERN[slot++ % PLAN_SLOT_PATTERN.length], caps.spare);
-    if (!c) break;
+  // 予備：点数の高い順に、まだ選んでいないもの（平均の歯止めで外れたものも含めて点数順）
+  for (const c of cands) {
+    if (spare.length >= PLAN_SPARE) break;
+    if (seen.has(c.card.asin)) continue;
+    seen.add(c.card.asin);
     spare.push(c);
   }
   return { picks, spare, sum, poolSize: cands.length };
+}
+
+// 2026-12-03：1枚ごとの点数。差益（手元に残る金額。小さいと伸びない＝薄利に偏らない）×
+//   回転の割引（売れる目安 PLAN_FAST_DAYS 日以内は1、遅いほど下げる：30日で約1/2・60日で約1/4）×
+//   当たりやすさ（優先は実際に買う割合が高いので少しだけ上げる。必ず先頭にはしない）。
+//   売れる目安が分からないカード（優先だけ入る）は PLAN_UNKNOWN_DAYS 日として扱う。
+function planDaysForAvg(c) { return c.days == null ? PLAN_UNKNOWN_DAYS : c.days; }
+//   試算で、差益だけだと仕入れ値1.3万〜2万円台の高額商品ばかりが上に来た（資金が寝る＝在庫を抱え込む）ため、
+//   差益を √仕入れ値 で割って資金の重さも割り引く（差益の大きさと資金効率の中間）。
+function planScore(c) {
+  const d = planDaysForAvg(c);
+  const speed = d <= PLAN_FAST_DAYS ? 1 : PLAN_FAST_DAYS / d;
+  const boost = c.tier === 0 ? PLAN_PRIORITY_BOOST : 1;
+  return Math.max(0, c.profit) / Math.sqrt(Math.max(c.price, 1)) * speed * boost;
 }
 
 // 2026-12-03：プランの枠の内訳（例「⭐4・通常2・🔄1」）
@@ -3238,7 +3233,7 @@ function dashPlanHtml(m) {
         <ol class="dash-plan">${plan.picks.map(row).join("")}</ol>
         ${plan.spare.length ? `<div class="dash-plan-spare-head">精査で落ちたときの予備</div><ol class="dash-plan is-spare">${plan.spare.map(row).join("")}</ol>` : ""}`
       : `<p class="dash-callout">条件に合うカードがいまはありません（売れる目安${PLAN_MAX_DAYS}日以内・月利回り${Math.round(PLAN_MIN_MONTHLY * 100)}%以上・差益${PLAN_MIN_PROFIT}円以上）。</p>`}
-      <p class="dash-sub">タップでそのカードを開きます。⭐優先6・通常3・🔄高回転・薄利1の割合で混ぜています（枠が空ならほかの枠から）。売れる目安${PLAN_SLOW_DAYS}日超は${PLAN_MAX_SLOW}枚まで・目安不明は${PLAN_MAX_UNKNOWN}枚まで。🔄高回転・薄利は売れる目安${PLAN_THIN_MAX_DAYS}日以内だけを短い順に、ほかの枠は月利回り（差益÷仕入れ値×30÷売れる目安日数）の高い順。売れる目安${PLAN_MAX_DAYS}日超・月利回り${Math.round(PLAN_MIN_MONTHLY * 100)}%未満は資金が寝るので外しています。Amazon本体がカートを取っている商品と、カートが無い商品も外しています（本体がいてもカートを取っていなければ入ります）。${(state.rtCards || []).length ? "" : "RTのカードは読み込みが終わると加わります。"}</p>
+      <p class="dash-sub">タップでそのカードを開きます。利益と回転のバランスで選んでいます：点数＝差益×回転の割引（売れる目安${PLAN_FAST_DAYS}日以内は割引なし、30日で約半分）×当たりやすさ（⭐優先は少し上げる）の高い順。プラン全体の平均の売れる目安は${PLAN_AVG_DAYS_MAX}日以内に保ちます。🔄高回転・薄利は売れる目安${PLAN_THIN_MAX_DAYS}日以内だけ。売れる目安${PLAN_MAX_DAYS}日超・月利回り${Math.round(PLAN_MIN_MONTHLY * 100)}%未満は資金が寝るので外しています。Amazon本体がカートを取っている商品と、カートが無い商品も外しています（本体がいてもカートを取っていなければ入ります）。${(state.rtCards || []).length ? "" : "RTのカードは読み込みが終わると加わります。"}</p>
     </section>`;
 }
 

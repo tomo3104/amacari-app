@@ -1,14 +1,13 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="ja">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#1b2733">
-<!-- 2026-09-20：apple-mobile-web-app-capable(standalone起動)を廃止した。ホーム画面
-     アイコンから開くとSafari拡張機能（QuickShop等）が一切動かない制約があり、
-     Amazonリンクを開いてもQuickShopが表示されない実害が出たため。manifest.jsonの
-     displayも"browser"に変更済み。ホーム画面の利便性はSafariの通常タブとして
-     開かれることで維持され、拡張機能も動くようになる（アイコンの再作成が必要）。 -->
+<!-- 2026-09-20・啾pple-mobile-web-app-capable(standalone襍ｷ蜍・繧貞ｻ・ｭ｢縺励◆縲ゅ・繝ｼ繝逕ｻ髱｢
+     繧｢繧､繧ｳ繝ｳ縺九ｉ髢九￥縺ｨSafari諡｡蠑ｵ讖溯・・・uickShop遲会ｼ峨′荳蛻・虚縺九↑縺・宛邏・′縺ゅｊ縲・     Amazon繝ｪ繝ｳ繧ｯ繧帝幕縺・※繧２uickShop縺瑚｡ｨ遉ｺ縺輔ｌ縺ｪ縺・ｮ溷ｮｳ縺悟・縺溘◆繧√Ｎanifest.json縺ｮ
+     display繧・browser"縺ｫ螟画峩貂医∩縲ゅ・繝ｼ繝逕ｻ髱｢縺ｮ蛻ｩ萓ｿ諤ｧ縺ｯSafari縺ｮ騾壼ｸｸ繧ｿ繝悶→縺励※
+     髢九°繧後ｋ縺薙→縺ｧ邯ｭ謖√＆繧後∵僑蠑ｵ讖溯・繧ょ虚縺上ｈ縺・↓縺ｪ繧具ｼ医い繧､繧ｳ繝ｳ縺ｮ蜀堺ｽ懈・縺悟ｿ・ｦ・ｼ峨・-->
 <title>Amacari</title>
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icon-192.png">
@@ -21,247 +20,238 @@
     <button class="tab active" data-view="review">AR<span id="ar-priority-badge" class="badge hidden"></span></button>
     <button class="tab" data-view="rt">RT<span id="rt-priority-badge" class="badge hidden"></span></button>
     <button class="tab" data-view="furima">FR</button>
-    <button class="tab" data-view="plan">プラン</button>
-    <button class="tab" data-view="archive">仕入候補<span id="pending-purchase-badge" class="badge hidden"></span></button>
-    <button class="tab" data-view="log">ログ</button>
+    <button class="tab" data-view="plan">繝励Λ繝ｳ</button>
+    <button class="tab" data-view="archive">莉募・蛟呵｣・span id="pending-purchase-badge" class="badge hidden"></span></button>
+    <button class="tab" data-view="log">繝ｭ繧ｰ</button>
   </nav>
 </header>
 <div id="rt-alert" class="rt-alert hidden"></div>
 
 <main id="review-view" class="view">
   <div class="toolbar">
-    <label>並び替え：
-      <select id="sort-select">
-        <option value="recommend">おすすめ順</option>
-        <option value="rank" selected>ランク順</option>
-        <option value="new">新着順</option>
-        <option value="score">スコア順</option>
-        <option value="profit">利益順</option>
-        <option value="roi">ROI順</option>
+    <label>荳ｦ縺ｳ譖ｿ縺茨ｼ・      <select id="sort-select">
+        <option value="recommend">縺翫☆縺吶ａ鬆・/option>
+        <option value="rank" selected>繝ｩ繝ｳ繧ｯ鬆・/option>
+        <option value="new">譁ｰ逹鬆・/option>
+        <option value="score">繧ｹ繧ｳ繧｢鬆・/option>
+        <option value="profit">蛻ｩ逶企・/option>
+        <option value="roi">ROI鬆・/option>
       </select>
     </label>
     <span id="progress-label" class="progress-label">0 / 0</span>
-    <button id="undo-btn" class="ghost-btn" disabled>↺ ひとつ戻す</button>
+    <button id="undo-btn" class="ghost-btn" disabled>竊ｺ 縺ｲ縺ｨ縺､謌ｻ縺・/button>
   </div>
   <button id="priority-jump-btn" class="priority-jump-btn hidden"></button>
 
   <div id="card-stack" class="card-stack">
-    <p class="empty-message" id="empty-message">読み込み中…</p>
+    <p class="empty-message" id="empty-message">隱ｭ縺ｿ霎ｼ縺ｿ荳ｭ窶ｦ</p>
   </div>
 
-  <p class="hint">右＝仕入れ対象 ／ 左＝却下 ／ 上＝あとで（後回し） ／ 下＝後回しを呼び戻す</p>
+  <p class="hint">蜿ｳ・昜ｻ募・繧悟ｯｾ雎｡ ・・蟾ｦ・晏唆荳・・・荳奇ｼ昴≠縺ｨ縺ｧ・亥ｾ悟屓縺暦ｼ・・・荳具ｼ晏ｾ悟屓縺励ｒ蜻ｼ縺ｳ謌ｻ縺・/p>
 </main>
 
-<!-- 2026-11-12：desc-view/rs-viewはナビのタブボタンのみ削除（リピート検索・発掘リサーチ停止のため）。
-     このdiv自体はapp.js側がdocument.getElementByIdを無条件で参照しているため残してある
-     （削除するとnullになり、タブ切り替え全体がクラッシュする）。タブが無いので実質到達不能。 -->
+<!-- 2026-11-12・單esc-view/rs-view縺ｯ繝翫ン縺ｮ繧ｿ繝悶・繧ｿ繝ｳ縺ｮ縺ｿ蜑企勁・医Μ繝斐・繝域､懃ｴ｢繝ｻ逋ｺ謗倥Μ繧ｵ繝ｼ繝∝●豁｢縺ｮ縺溘ａ・峨・     縺薙・div閾ｪ菴薙・app.js蛛ｴ縺慧ocument.getElementById繧堤┌譚｡莉ｶ縺ｧ蜿ら・縺励※縺・ｋ縺溘ａ谿九＠縺ｦ縺ゅｋ
+     ・亥炎髯､縺吶ｋ縺ｨnull縺ｫ縺ｪ繧翫√ち繝門・繧頑崛縺亥・菴薙′繧ｯ繝ｩ繝・す繝･縺吶ｋ・峨ゅち繝悶′辟｡縺・・縺ｧ螳溯ｳｪ蛻ｰ驕比ｸ崎・縲・-->
 <main id="desc-view" class="view hidden">
   <div class="toolbar">
     <span id="desc-progress-label" class="progress-label">0 / 0</span>
-    <button id="desc-undo-btn" class="ghost-btn" disabled>↺ ひとつ戻す</button>
+    <button id="desc-undo-btn" class="ghost-btn" disabled>竊ｺ 縺ｲ縺ｨ縺､謌ｻ縺・/button>
   </div>
   <div id="desc-card-stack" class="card-stack">
-    <p class="empty-message" id="desc-empty-message">読み込み中…</p>
+    <p class="empty-message" id="desc-empty-message">隱ｭ縺ｿ霎ｼ縺ｿ荳ｭ窶ｦ</p>
   </div>
-  <p class="hint">右＝仕入れ対象 ／ 左＝却下 ／ 上＝あとで（後回し） ／ 下＝後回しを呼び戻す</p>
+  <p class="hint">蜿ｳ・昜ｻ募・繧悟ｯｾ雎｡ ・・蟾ｦ・晏唆荳・・・荳奇ｼ昴≠縺ｨ縺ｧ・亥ｾ悟屓縺暦ｼ・・・荳具ｼ晏ｾ悟屓縺励ｒ蜻ｼ縺ｳ謌ｻ縺・/p>
 </main>
 
 <main id="rs-view" class="view hidden">
   <div class="toolbar">
     <span id="rs-progress-label" class="progress-label">0 / 0</span>
-    <button id="rs-undo-btn" class="ghost-btn" disabled>↺ ひとつ戻す</button>
+    <button id="rs-undo-btn" class="ghost-btn" disabled>竊ｺ 縺ｲ縺ｨ縺､謌ｻ縺・/button>
   </div>
   <div id="rs-card-stack" class="card-stack">
-    <p class="empty-message" id="rs-empty-message">読み込み中…</p>
+    <p class="empty-message" id="rs-empty-message">隱ｭ縺ｿ霎ｼ縺ｿ荳ｭ窶ｦ</p>
   </div>
-  <p class="hint">右＝仕入れ対象 ／ 左＝却下 ／ 上＝あとで（後回し） ／ 下＝後回しを呼び戻す</p>
+  <p class="hint">蜿ｳ・昜ｻ募・繧悟ｯｾ雎｡ ・・蟾ｦ・晏唆荳・・・荳奇ｼ昴≠縺ｨ縺ｧ・亥ｾ悟屓縺暦ｼ・・・荳具ｼ晏ｾ悟屓縺励ｒ蜻ｼ縺ｳ謌ｻ縺・/p>
 </main>
 
 <main id="furima-view" class="view hidden">
   <div class="toolbar">
-    <label>アカウント：
-      <select id="furima-account-select">
-        <option value="" selected>全部</option>
+    <label>繧｢繧ｫ繧ｦ繝ｳ繝茨ｼ・      <select id="furima-account-select">
+        <option value="" selected>蜈ｨ驛ｨ</option>
       </select>
     </label>
     <span id="furima-progress-label" class="progress-label">0 / 0</span>
-    <button id="furima-undo-btn" class="ghost-btn" disabled>↺ ひとつ戻す</button>
+    <button id="furima-undo-btn" class="ghost-btn" disabled>竊ｺ 縺ｲ縺ｨ縺､謌ｻ縺・/button>
   </div>
 
   <div id="furima-card-stack" class="card-stack">
-    <p class="empty-message" id="furima-empty-message">読み込み中…</p>
+    <p class="empty-message" id="furima-empty-message">隱ｭ縺ｿ霎ｼ縺ｿ荳ｭ窶ｦ</p>
   </div>
 
-  <p class="hint">右＝仕入れ対象 ／ 左＝却下 ／ 上＝あとで（後回し） ／ 下＝後回しを呼び戻す</p>
+  <p class="hint">蜿ｳ・昜ｻ募・繧悟ｯｾ雎｡ ・・蟾ｦ・晏唆荳・・・荳奇ｼ昴≠縺ｨ縺ｧ・亥ｾ悟屓縺暦ｼ・・・荳具ｼ晏ｾ悟屓縺励ｒ蜻ｼ縺ｳ謌ｻ縺・/p>
 </main>
 
 <main id="archive-view" class="view hidden">
   <div class="toolbar">
-    <label>表示：
-      <select id="archive-mode-select">
-        <option value="normal" selected>仕入れ対象</option>
-        <option value="purchased">購入済み（突き合わせ用）</option>
-        <option value="rejected">却下済み</option>
-        <option value="watch">様子見中</option>
+    <label>陦ｨ遉ｺ・・      <select id="archive-mode-select">
+        <option value="normal" selected>莉募・繧悟ｯｾ雎｡</option>
+        <option value="purchased">雉ｼ蜈･貂医∩・育ｪ√″蜷医ｏ縺帷畑・・/option>
+        <option value="rejected">蜊ｴ荳区ｸ医∩</option>
+        <option value="watch">讒伜ｭ占ｦ倶ｸｭ</option>
       </select>
     </label>
-    <label id="archive-sort-wrap">並び：
-      <select id="archive-sort-select">
-        <option value="profit" selected>差益順</option>
-        <option value="added">追加順（新しい順）</option>
+    <label id="archive-sort-wrap">荳ｦ縺ｳ・・      <select id="archive-sort-select">
+        <option value="profit" selected>蟾ｮ逶企・/option>
+        <option value="added">霑ｽ蜉鬆・ｼ域眠縺励＞鬆・ｼ・/option>
       </select>
     </label>
   </div>
   <ul id="archive-list" class="archive-list"></ul>
   <ul id="auto-rejected-list" class="archive-list hidden"></ul>
-  <p class="empty-message" id="archive-empty">読み込み中…</p>
+  <p class="empty-message" id="archive-empty">隱ｭ縺ｿ霎ｼ縺ｿ荳ｭ窶ｦ</p>
 </main>
 
 <main id="rt-view" class="view hidden">
   <div class="toolbar">
     <span id="rt-progress-label" class="progress-label">0 / 0</span>
-    <button id="rt-undo-btn" class="ghost-btn" disabled>↺ ひとつ戻す</button>
+    <button id="rt-undo-btn" class="ghost-btn" disabled>竊ｺ 縺ｲ縺ｨ縺､謌ｻ縺・/button>
   </div>
   <button id="rt-priority-jump-btn" class="priority-jump-btn hidden"></button>
   <div id="rt-card-stack" class="card-stack">
-    <p class="empty-message" id="rt-empty-message">読み込み中…</p>
+    <p class="empty-message" id="rt-empty-message">隱ｭ縺ｿ霎ｼ縺ｿ荳ｭ窶ｦ</p>
   </div>
-  <p class="hint">右＝仕入れ対象 ／ 左＝却下 ／ 上＝あとで（後回し） ／ 下＝後回しを呼び戻す</p>
+  <p class="hint">蜿ｳ・昜ｻ募・繧悟ｯｾ雎｡ ・・蟾ｦ・晏唆荳・・・荳奇ｼ昴≠縺ｨ縺ｧ・亥ｾ悟屓縺暦ｼ・・・荳具ｼ晏ｾ悟屓縺励ｒ蜻ｼ縺ｳ謌ｻ縺・/p>
 </main>
 
 <main id="plan-view" class="view hidden">
-  <!-- 2026-11-24：今日の仕入れプラン（ログタブから独立。中身はapp.jsのrenderPlanが描く） -->
+  <!-- 2026-11-24・壻ｻ頑律縺ｮ莉募・繧後・繝ｩ繝ｳ・医Ο繧ｰ繧ｿ繝悶°繧臥峡遶九ゆｸｭ霄ｫ縺ｯapp.js縺ｮrenderPlan縺梧緒縺擾ｼ・-->
   <div class="dash-head">
-    <h2 class="dash-page-title">今日の仕入れプラン</h2>
-    <button id="plan-refresh" class="ghost-btn" aria-label="組み直す">↻ 組み直す</button>
+    <h2 class="dash-page-title">莉頑律縺ｮ莉募・繧後・繝ｩ繝ｳ</h2>
+    <button id="plan-refresh" class="ghost-btn" aria-label="邨・∩逶ｴ縺・>竊ｻ 邨・∩逶ｴ縺・/button>
   </div>
   <p id="plan-updated" class="dash-sub dash-updated"></p>
   <div id="plan-body" class="dash-body">
-    <p class="log-loading">読み込み中…</p>
+    <p class="log-loading">隱ｭ縺ｿ霎ｼ縺ｿ荳ｭ窶ｦ</p>
   </div>
 </main>
 
 <main id="log-view" class="view hidden">
-  <!-- 2026-11-22作り直し：1日1万円から逆算する目標ダッシュボード（中身はapp.jsのrenderDashboardが描く） -->
+  <!-- 2026-11-22菴懊ｊ逶ｴ縺暦ｼ・譌･1荳・・縺九ｉ騾・ｮ励☆繧狗岼讓吶ム繝・す繝･繝懊・繝会ｼ井ｸｭ霄ｫ縺ｯapp.js縺ｮrenderDashboard縺梧緒縺擾ｼ・-->
   <div class="dash-head">
-    <h2 class="dash-page-title">目標ダッシュボード</h2>
-    <button id="dash-refresh" class="ghost-btn" aria-label="今すぐ集計し直す">↻ 更新</button>
+    <h2 class="dash-page-title">逶ｮ讓吶ム繝・す繝･繝懊・繝・/h2>
+    <button id="dash-refresh" class="ghost-btn" aria-label="莉翫☆縺宣寔險医＠逶ｴ縺・>竊ｻ 譖ｴ譁ｰ</button>
   </div>
   <p id="dash-updated" class="dash-sub dash-updated"></p>
   <div id="dash-body" class="dash-body">
-    <p class="log-loading">読み込み中…</p>
+    <p class="log-loading">隱ｭ縺ｿ霎ｼ縺ｿ荳ｭ窶ｦ</p>
   </div>
 </main>
 
-<!-- ASIN修正モーダル -->
+<!-- ASIN菫ｮ豁｣繝｢繝ｼ繝繝ｫ -->
 <div id="asin-fix-modal" class="modal hidden">
   <div class="modal-card">
-    <h2>ASIN修正</h2>
-    <p class="asin-fix-note">旧ASIN：<span id="asin-fix-old"></span></p>
+    <h2>ASIN菫ｮ豁｣</h2>
+    <p class="asin-fix-note">譌ｧASIN・・span id="asin-fix-old"></span></p>
     <div class="asin-fix-form">
-      <label class="asin-fix-label">正しいASIN
+      <label class="asin-fix-label">豁｣縺励＞ASIN
         <input type="text" id="asin-fix-new" placeholder="B0XXXXXXXXX" autocapitalize="characters">
       </label>
-      <label class="asin-fix-label">Amazon価格（円）
-        <input type="number" id="asin-fix-price" placeholder="12000" min="0">
+      <label class="asin-fix-label">Amazon萓｡譬ｼ・亥・・・        <input type="number" id="asin-fix-price" placeholder="12000" min="0">
       </label>
     </div>
-    <button id="asin-fix-submit">修正して別物却下</button>
-    <button id="asin-fix-cancel" class="reason-cancel-btn">← キャンセル</button>
+    <button id="asin-fix-submit">菫ｮ豁｣縺励※蛻･迚ｩ蜊ｴ荳・/button>
+    <button id="asin-fix-cancel" class="reason-cancel-btn">竊・繧ｭ繝｣繝ｳ繧ｻ繝ｫ</button>
   </div>
 </div>
 
-<!-- 却下理由ピッカー -->
+<!-- 蜊ｴ荳狗炊逕ｱ繝斐ャ繧ｫ繝ｼ -->
 <div id="reason-modal" class="modal hidden">
   <div class="modal-card">
-    <h2>却下の理由は？</h2>
-    <!-- 2026-11-26：入力欄は見出しのすぐ下（キーボードに隠れないように）。「その他」を押すと理由ボタンは隠れる -->
+    <h2>蜊ｴ荳九・逅・罰縺ｯ・・/h2>
+    <!-- 2026-11-26・壼・蜉帶ｬ・・隕句・縺励・縺吶＄荳具ｼ医く繝ｼ繝懊・繝峨↓髫繧後↑縺・ｈ縺・↓・峨ゅ後◎縺ｮ莉悶阪ｒ謚ｼ縺吶→逅・罰繝懊ち繝ｳ縺ｯ髫繧後ｋ -->
     <div id="reason-other-input" class="hidden">
-      <input type="text" id="reason-other-text" placeholder="理由を入力" enterkeyhint="done">
-      <button id="reason-other-submit">記録する</button>
+      <input type="text" id="reason-other-text" placeholder="逅・罰繧貞・蜉・ enterkeyhint="done">
+      <button id="reason-other-submit">險倬鹸縺吶ｋ</button>
     </div>
-    <!-- 2026-11-26作り直し：分析に使えるよう多い理由を分けて、見出しごとに並べた。
-         旧「開封・状態不良」→開封済み／傷・使用感／箱つぶれ・外装難、旧「不一致」→型番違い／部品・付属品だけ／互換品・他社品、
-         旧「リスク要因」→危険物／知財・出品不可メーカー／医療機器／真贋リスク。
-         理由の名前を変えたら Code.gs（PRICE_SENSITIVE_REASONS_ 等）・furima-tools/server.py（NO_RENOTIFY_REASONS）・
-         asin-tools/server.py（_JUDGED_PRICE_SENSITIVE）・app.js（MISMATCH_REASONS 等）も合わせること -->
-    <!-- 2026-11-26：様子見（売れ行き待ち）。仕入れ実績のあるASINのカードだけに出す（app.js openReasonModal） -->
-    <button id="reason-watch-btn" class="reason-watch-btn hidden">⏸ 様子見（売れ行き待ち・3日）<small>却下に数えません。この出品は3日間出さず、同じ商品の別出品は⭐優先から外します</small></button>
+    <!-- 2026-11-26菴懊ｊ逶ｴ縺暦ｼ壼・譫舌↓菴ｿ縺医ｋ繧医≧螟壹＞逅・罰繧貞・縺代※縲∬ｦ句・縺励＃縺ｨ縺ｫ荳ｦ縺ｹ縺溘・         譌ｧ縲碁幕蟆√・迥ｶ諷倶ｸ崎憶縲坂・髢句ｰ∵ｸ医∩・丞す繝ｻ菴ｿ逕ｨ諢滂ｼ冗ｮｱ縺､縺ｶ繧後・螟冶｣・屮縲∵立縲御ｸ堺ｸ閾ｴ縲坂・蝙狗分驕輔＞・城Κ蜩√・莉伜ｱ槫刀縺縺托ｼ丈ｺ呈鋤蜩√・莉也､ｾ蜩√・         譌ｧ縲後Μ繧ｹ繧ｯ隕∝屏縲坂・蜊ｱ髯ｺ迚ｩ・冗衍雋｡繝ｻ蜃ｺ蜩∽ｸ榊庄繝｡繝ｼ繧ｫ繝ｼ・丞現逋よｩ溷勣・冗悄雍九Μ繧ｹ繧ｯ縲・         逅・罰縺ｮ蜷榊燕繧貞､峨∴縺溘ｉ Code.gs・・RICE_SENSITIVE_REASONS_ 遲会ｼ峨・furima-tools/server.py・・O_RENOTIFY_REASONS・峨・
+         asin-tools/server.py・・JUDGED_PRICE_SENSITIVE・峨・app.js・・ISMATCH_REASONS 遲会ｼ峨ｂ蜷医ｏ縺帙ｋ縺薙→ -->
+    <!-- 2026-11-26・壽ｧ伜ｭ占ｦ具ｼ亥｣ｲ繧瑚｡後″蠕・■・峨ゆｻ募・繧悟ｮ溽ｸｾ縺ｮ縺ゅｋASIN縺ｮ繧ｫ繝ｼ繝峨□縺代↓蜃ｺ縺呻ｼ・pp.js openReasonModal・・-->
+    <button id="reason-watch-btn" class="reason-watch-btn hidden">竢ｸ 讒伜ｭ占ｦ具ｼ亥｣ｲ繧瑚｡後″蠕・■繝ｻ3譌･・・small>蜊ｴ荳九↓謨ｰ縺医∪縺帙ｓ縲ゅ％縺ｮ蜃ｺ蜩√・3譌･髢灘・縺輔★縲∝酔縺伜膚蜩√・蛻･蜃ｺ蜩√・箝仙━蜈医°繧牙､悶＠縺ｾ縺・/small></button>
     <div class="reason-grid">
-      <div class="reason-head">状態</div>
-      <button class="reason-btn" data-reason="開封済み">開封済み</button>
-      <button class="reason-btn" data-reason="傷・使用感">傷・使用感</button>
-      <button class="reason-btn" data-reason="箱つぶれ・外装難">箱つぶれ・外装難</button>
-      <button class="reason-btn" data-reason="状態不明">状態不明</button>
-      <button class="reason-btn" data-reason="付属品不足">付属品不足</button>
-      <button class="reason-btn" data-reason="売切れ">売切れ</button>
-      <div class="reason-head">商品違い</div>
-      <!-- 2026-11-26追加：型番の偶然一致（別ジャンル。型番通報も自動で送る）・色・サイズ・容量違い -->
-      <button class="reason-btn" data-reason="型番違い">型番違い（世代・シリーズ）</button>
-      <button class="reason-btn" data-reason="型番の偶然一致">型番の偶然一致（別ジャンル）</button>
-      <button class="reason-btn" data-reason="部品・付属品だけ">部品・付属品だけ</button>
-      <button class="reason-btn" data-reason="互換品・他社品">互換品・他社品</button>
-      <button class="reason-btn" data-reason="色・サイズ・容量違い">色・サイズ・容量違い</button>
-      <button class="reason-btn" data-reason="海外版・並行輸入">海外版・並行輸入</button>
-      <button class="reason-btn" data-reason="セット数違い">セット数違い</button>
-      <div class="reason-head">採算</div>
-      <button class="reason-btn" data-reason="利益不足">利益不足</button>
-      <button class="reason-btn" data-reason="高値仕入">高値仕入</button>
-      <button class="reason-btn" data-reason="価格変動">価格変動</button>
-      <div class="reason-head">回転・競合</div>
-      <button class="reason-btn" data-reason="回転不良">回転不良</button>
-      <button class="reason-btn" data-reason="Amazon本体あり">Amazon本体あり</button>
-      <button class="reason-btn" data-reason="ライバル多い">ライバル多い</button>
-      <button class="reason-btn" data-reason="売れ筋不明（VR）">売れ筋不明（VR）</button>
-      <div class="reason-head">リスク（商品そのもの）</div>
-      <button class="reason-btn" data-reason="危険物">危険物</button>
-      <button class="reason-btn" data-reason="知財・出品不可メーカー">知財・出品不可メーカー</button>
-      <button class="reason-btn" data-reason="医療機器">医療機器</button>
-      <button class="reason-btn" data-reason="真贋リスク">真贋リスク</button>
-      <button class="reason-btn" data-reason="期限商品">期限商品</button>
-      <div class="reason-head">その他</div>
-      <button class="reason-btn" data-reason="大型商品">大型商品</button>
-      <button class="reason-btn" data-reason="オークション">オークション</button>
-      <button class="reason-btn" data-reason="その他" id="reason-other-btn">その他（入力）</button>
-      <button class="reason-btn reason-btn--blacklist" data-reason="ブラックリスト" id="reason-blacklist-btn">🚫 ブラックリスト（永久除外）</button>
+      <div class="reason-head">迥ｶ諷・/div>
+      <button class="reason-btn" data-reason="髢句ｰ∵ｸ医∩">髢句ｰ∵ｸ医∩</button>
+      <button class="reason-btn" data-reason="蛯ｷ繝ｻ菴ｿ逕ｨ諢・>蛯ｷ繝ｻ菴ｿ逕ｨ諢・/button>
+      <button class="reason-btn" data-reason="邂ｱ縺､縺ｶ繧後・螟冶｣・屮">邂ｱ縺､縺ｶ繧後・螟冶｣・屮</button>
+      <button class="reason-btn" data-reason="迥ｶ諷倶ｸ肴・">迥ｶ諷倶ｸ肴・</button>
+      <button class="reason-btn" data-reason="莉伜ｱ槫刀荳崎ｶｳ">莉伜ｱ槫刀荳崎ｶｳ</button>
+      <button class="reason-btn" data-reason="螢ｲ蛻・ｌ">螢ｲ蛻・ｌ</button>
+      <div class="reason-head">蝠・刀驕輔＞</div>
+      <!-- 2026-11-26霑ｽ蜉・壼梛逡ｪ縺ｮ蛛ｶ辟ｶ荳閾ｴ・亥挨繧ｸ繝｣繝ｳ繝ｫ縲ょ梛逡ｪ騾壼ｱ繧り・蜍輔〒騾√ｋ・峨・濶ｲ繝ｻ繧ｵ繧､繧ｺ繝ｻ螳ｹ驥城＆縺・-->
+      <button class="reason-btn" data-reason="蝙狗分驕輔＞">蝙狗分驕輔＞・井ｸ紋ｻ｣繝ｻ繧ｷ繝ｪ繝ｼ繧ｺ・・/button>
+      <button class="reason-btn" data-reason="蝙狗分縺ｮ蛛ｶ辟ｶ荳閾ｴ">蝙狗分縺ｮ蛛ｶ辟ｶ荳閾ｴ・亥挨繧ｸ繝｣繝ｳ繝ｫ・・/button>
+      <button class="reason-btn" data-reason="驛ｨ蜩√・莉伜ｱ槫刀縺縺・>驛ｨ蜩√・莉伜ｱ槫刀縺縺・/button>
+      <button class="reason-btn" data-reason="莠呈鋤蜩√・莉也､ｾ蜩・>莠呈鋤蜩√・莉也､ｾ蜩・/button>
+      <button class="reason-btn" data-reason="濶ｲ繝ｻ繧ｵ繧､繧ｺ繝ｻ螳ｹ驥城＆縺・>濶ｲ繝ｻ繧ｵ繧､繧ｺ繝ｻ螳ｹ驥城＆縺・/button>
+      <button class="reason-btn" data-reason="豬ｷ螟也沿繝ｻ荳ｦ陦瑚ｼｸ蜈･">豬ｷ螟也沿繝ｻ荳ｦ陦瑚ｼｸ蜈･</button>
+      <button class="reason-btn" data-reason="繧ｻ繝・ヨ謨ｰ驕輔＞">繧ｻ繝・ヨ謨ｰ驕輔＞</button>
+      <div class="reason-head">謗｡邂・/div>
+      <button class="reason-btn" data-reason="蛻ｩ逶贋ｸ崎ｶｳ">蛻ｩ逶贋ｸ崎ｶｳ</button>
+      <button class="reason-btn" data-reason="鬮伜､莉募・">鬮伜､莉募・</button>
+      <button class="reason-btn" data-reason="萓｡譬ｼ螟牙虚">萓｡譬ｼ螟牙虚</button>
+      <div class="reason-head">蝗櫁ｻ｢繝ｻ遶ｶ蜷・/div>
+      <button class="reason-btn" data-reason="蝗櫁ｻ｢荳崎憶">蝗櫁ｻ｢荳崎憶</button>
+      <button class="reason-btn" data-reason="Amazon譛ｬ菴薙≠繧・>Amazon譛ｬ菴薙≠繧・/button>
+      <button class="reason-btn" data-reason="繝ｩ繧､繝舌Ν螟壹＞">繝ｩ繧､繝舌Ν螟壹＞</button>
+      <button class="reason-btn" data-reason="螢ｲ繧檎ｭ倶ｸ肴・・・R・・>螢ｲ繧檎ｭ倶ｸ肴・・・R・・/button>
+      <div class="reason-head">繝ｪ繧ｹ繧ｯ・亥膚蜩√◎縺ｮ繧ゅ・・・/div>
+      <button class="reason-btn" data-reason="蜊ｱ髯ｺ迚ｩ">蜊ｱ髯ｺ迚ｩ</button>
+      <button class="reason-btn" data-reason="遏･雋｡繝ｻ蜃ｺ蜩∽ｸ榊庄繝｡繝ｼ繧ｫ繝ｼ">遏･雋｡繝ｻ蜃ｺ蜩∽ｸ榊庄繝｡繝ｼ繧ｫ繝ｼ</button>
+      <button class="reason-btn" data-reason="蛹ｻ逋よｩ溷勣">蛹ｻ逋よｩ溷勣</button>
+      <button class="reason-btn" data-reason="逵溯ｴ九Μ繧ｹ繧ｯ">逵溯ｴ九Μ繧ｹ繧ｯ</button>
+      <button class="reason-btn" data-reason="譛滄剞蝠・刀">譛滄剞蝠・刀</button>
+      <div class="reason-head">縺昴・莉・/div>
+      <button class="reason-btn" data-reason="螟ｧ蝙句膚蜩・>螟ｧ蝙句膚蜩・/button>
+      <button class="reason-btn" data-reason="繧ｪ繝ｼ繧ｯ繧ｷ繝ｧ繝ｳ">繧ｪ繝ｼ繧ｯ繧ｷ繝ｧ繝ｳ</button>
+      <button class="reason-btn" data-reason="縺昴・莉・ id="reason-other-btn">縺昴・莉厄ｼ亥・蜉幢ｼ・/button>
+      <button class="reason-btn reason-btn--blacklist" data-reason="繝悶Λ繝・け繝ｪ繧ｹ繝・ id="reason-blacklist-btn">圻 繝悶Λ繝・け繝ｪ繧ｹ繝茨ｼ域ｰｸ荵・勁螟厄ｼ・/button>
     </div>
-    <button id="reason-cancel-btn" class="reason-cancel-btn">← 戻る（却下しない）</button>
+    <button id="reason-cancel-btn" class="reason-cancel-btn">竊・謌ｻ繧具ｼ亥唆荳九＠縺ｪ縺・ｼ・/button>
   </div>
 </div>
 
 <div id="toast" class="toast hidden" role="status"></div>
 
-<!-- 仕入れの状況ピッカー -->
+<!-- 莉募・繧後・迥ｶ豕√ヴ繝・き繝ｼ -->
 <div id="purchase-modal" class="modal hidden">
   <div class="modal-card">
-    <h2 id="purchase-title">仕入れの状況は？</h2>
-    <!-- 2026-11-22追加：仕入確定のとき売上管理シートへ記録する内容 -->
+    <h2 id="purchase-title">莉募・繧後・迥ｶ豕√・・・/h2>
+    <!-- 2026-11-22霑ｽ蜉・壻ｻ募・遒ｺ螳壹・縺ｨ縺榊｣ｲ荳顔ｮ｡逅・す繝ｼ繝医∈險倬鹸縺吶ｋ蜀・ｮｹ -->
     <div class="purchase-fields">
-      <label>支払額（円）<input type="number" id="purchase-price" inputmode="numeric" min="0"></label>
-      <label>数量<input type="number" id="purchase-qty" inputmode="numeric" min="1" value="1"></label>
-      <label class="purchase-date">仕入れ日（後から記録するときは買った日に変える）<input type="date" id="purchase-date"></label>
-      <!-- 2026-11-24：メルカリは出品者名を自動で取れないため、貼り付けボタンと過去の名前の候補で入力を楽にする -->
+      <label>謾ｯ謇暮｡搾ｼ亥・・・input type="number" id="purchase-price" inputmode="numeric" min="0"></label>
+      <label>謨ｰ驥・input type="number" id="purchase-qty" inputmode="numeric" min="1" value="1"></label>
+      <label class="purchase-date">莉募・繧梧律・亥ｾ後°繧芽ｨ倬鹸縺吶ｋ縺ｨ縺阪・雋ｷ縺｣縺滓律縺ｫ螟峨∴繧具ｼ・input type="date" id="purchase-date"></label>
+      <!-- 2026-11-24・壹Γ繝ｫ繧ｫ繝ｪ縺ｯ蜃ｺ蜩∬・錐繧定・蜍輔〒蜿悶ｌ縺ｪ縺・◆繧√∬ｲｼ繧贋ｻ倥￠繝懊ち繝ｳ縺ｨ驕主悉縺ｮ蜷榊燕縺ｮ蛟呵｣懊〒蜈･蜉帙ｒ讌ｽ縺ｫ縺吶ｋ -->
       <div id="purchase-seller-wrap" class="purchase-seller">
-        <label for="purchase-seller">出品者名（任意・メルカリは自動で取れません）</label>
+        <label for="purchase-seller">蜃ｺ蜩∬・錐・井ｻｻ諢上・繝｡繝ｫ繧ｫ繝ｪ縺ｯ閾ｪ蜍輔〒蜿悶ｌ縺ｾ縺帙ｓ・・/label>
         <div class="purchase-seller-row">
           <input type="text" id="purchase-seller" autocomplete="off" list="purchase-seller-list">
-          <button type="button" id="purchase-seller-paste">貼り付け</button>
+          <button type="button" id="purchase-seller-paste">雋ｼ繧贋ｻ倥￠</button>
         </div>
         <datalist id="purchase-seller-list"></datalist>
       </div>
     </div>
-    <p class="purchase-note">仕入確定にすると売上管理シートに1行記録します</p>
+    <p class="purchase-note">莉募・遒ｺ螳壹↓縺吶ｋ縺ｨ螢ｲ荳顔ｮ｡逅・す繝ｼ繝医↓1陦瑚ｨ倬鹸縺励∪縺・/p>
     <div class="purchase-grid">
-      <button class="purchase-btn purchase-btn--confirm" id="purchase-confirm-btn">仕入確定</button>
-      <button class="purchase-btn purchase-btn--candidate" id="purchase-candidate-btn">仕入候補</button>
+      <button class="purchase-btn purchase-btn--confirm" id="purchase-confirm-btn">莉募・遒ｺ螳・/button>
+      <button class="purchase-btn purchase-btn--candidate" id="purchase-candidate-btn">莉募・蛟呵｣・/button>
     </div>
-    <button id="purchase-cancel-btn" class="reason-cancel-btn">← キャンセル</button>
+    <button id="purchase-cancel-btn" class="reason-cancel-btn">竊・繧ｭ繝｣繝ｳ繧ｻ繝ｫ</button>
   </div>
 </div>
 
 
 <style>
-/* 激熱カード（実利益率30%以上） */
+/* 豼辭ｱ繧ｫ繝ｼ繝会ｼ亥ｮ溷茜逶顔紫30%莉･荳奇ｼ・*/
 .card--hot {
   border: 2px solid #ff8c00;
   box-shadow: 0 0 0 2px #ff8c00, 0 6px 24px rgba(0,0,0,.2);
@@ -287,9 +277,8 @@
   font-size: 22px;
 }
 
-/* お宝カード（2026-09-11追加：server.py find_matches()の[お宝]タグ。
-   ランク5万位以内かつ差益3000円以上、またはランク不明でも利益率40%以上かつ
-   差益6000円以上。hot-badgeと同時に付くこともあるため右上と衝突しないよう左上に配置） */
+/* 縺雁ｮ昴き繝ｼ繝会ｼ・026-09-11霑ｽ蜉・嘖erver.py find_matches()縺ｮ[縺雁ｮ拆繧ｿ繧ｰ縲・   繝ｩ繝ｳ繧ｯ5荳・ｽ堺ｻ･蜀・°縺､蟾ｮ逶・000蜀・ｻ･荳翫√∪縺溘・繝ｩ繝ｳ繧ｯ荳肴・縺ｧ繧ょ茜逶顔紫40%莉･荳翫°縺､
+   蟾ｮ逶・000蜀・ｻ･荳翫Ｉot-badge縺ｨ蜷梧凾縺ｫ莉倥￥縺薙→繧ゅ≠繧九◆繧∝承荳翫→陦晉ｪ√＠縺ｪ縺・ｈ縺・ｷｦ荳翫↓驟咲ｽｮ・・*/
 .card--treasure {
   border: 2px solid #7c3aed;
   box-shadow: 0 0 0 2px #7c3aed, 0 6px 24px rgba(0,0,0,.2);
@@ -308,8 +297,8 @@
   pointer-events: none;
 }
 
-/* 優先精査（2026-11-20追加：Code.gs priorityReason_()が付与。先頭に寄せて表示） */
-/* 2026-11-21：小さなラベルでは通常カードと見分けにくかったため、最上部の帯・枠・背景で区別 */
+/* 蜆ｪ蜈育ｲｾ譟ｻ・・026-11-20霑ｽ蜉・咾ode.gs priorityReason_()縺御ｻ倅ｸ弱ょ・鬆ｭ縺ｫ蟇・○縺ｦ陦ｨ遉ｺ・・*/
+/* 2026-11-21・壼ｰ上＆縺ｪ繝ｩ繝吶Ν縺ｧ縺ｯ騾壼ｸｸ繧ｫ繝ｼ繝峨→隕句・縺代↓縺上°縺｣縺溘◆繧√∵怙荳企Κ縺ｮ蟶ｯ繝ｻ譫繝ｻ閭梧勹縺ｧ蛹ｺ蛻･ */
 .card--priority {
   border: 3px solid #f59e0b;
   box-shadow: 0 0 0 2px #f59e0b, 0 6px 24px rgba(245,158,11,.35);
@@ -341,8 +330,7 @@
   text-overflow: ellipsis;
   min-width: 0;
 }
-/* 2026-11-21：後回しで優先カードを通り過ぎた時に、残りの優先カードを先頭へ戻すボタン。
-   優先カードが残っていて、先頭が優先カードでない時だけ表示 */
+/* 2026-11-21・壼ｾ悟屓縺励〒蜆ｪ蜈医き繝ｼ繝峨ｒ騾壹ｊ驕弱℃縺滓凾縺ｫ縲∵ｮ九ｊ縺ｮ蜆ｪ蜈医き繝ｼ繝峨ｒ蜈磯ｭ縺ｸ謌ｻ縺吶・繧ｿ繝ｳ縲・   蜆ｪ蜈医き繝ｼ繝峨′谿九▲縺ｦ縺・※縲∝・鬆ｭ縺悟━蜈医き繝ｼ繝峨〒縺ｪ縺・凾縺縺題｡ｨ遉ｺ */
 .priority-jump-btn {
   width: 100%;
   margin-bottom: 8px;
@@ -358,7 +346,7 @@
   flex-shrink: 0;
 }
 .priority-jump-btn.hidden { display: none; }
-/* 2026-11-21：クイックショップ販売数の1行（app.js formatQsLine） */
+/* 2026-11-21・壹け繧､繝・け繧ｷ繝ｧ繝・・雋ｩ螢ｲ謨ｰ縺ｮ1陦鯉ｼ・pp.js formatQsLine・・*/
 .qs-line {
   margin: 4px 0 8px;
   padding: 5px 10px;
@@ -371,11 +359,10 @@
 .qs-mid   { background: #fef9c3; color: #854d0e; }
 .qs-green { background: #dcfce7; color: #166534; }
 .qs-none  { background: #f3f4f6; color: #9ca3af; font-weight: 600; }
-/* 2026-12-03：カートの持ち主（app.js buyboxHtml） */
+/* 2026-12-03・壹き繝ｼ繝医・謖√■荳ｻ・・pp.js buyboxHtml・・*/
 .qs-line .bb-bad  { display: inline-block; margin-top: 2px; padding: 0 6px; border-radius: 6px; background: #fff; color: #b91c1c; }
 .qs-line .bb-good { display: inline-block; margin-top: 2px; padding: 0 6px; border-radius: 6px; background: #fff; color: #166534; }
-/* 2026-11-22：高回転・薄利（Code.gs applyTurnoverRules_。売れる目安30日以内の薄利カード）。
-   優先精査（琥珀）の次に並ぶ。判定する側が「薄利だが回転の担保あり」と意識できるよう緑で区別 */
+/* 2026-11-22・夐ｫ伜屓霆｢繝ｻ阮・茜・・ode.gs applyTurnoverRules_縲ょ｣ｲ繧後ｋ逶ｮ螳・0譌･莉･蜀・・阮・茜繧ｫ繝ｼ繝会ｼ峨・   蜆ｪ蜈育ｲｾ譟ｻ・育是迴・峨・谺｡縺ｫ荳ｦ縺ｶ縲ょ愛螳壹☆繧句・縺後瑚埋蛻ｩ縺縺悟屓霆｢縺ｮ諡・ｿ昴≠繧翫阪→諢剰ｭ倥〒縺阪ｋ繧医≧邱代〒蛹ｺ蛻･ */
 .card--thinfast {
   border: 3px solid #10b981;
   box-shadow: 0 0 0 2px #10b981, 0 6px 24px rgba(16,185,129,.35);
@@ -396,7 +383,7 @@
   letter-spacing: .02em;
   text-shadow: 0 1px 2px rgba(6,78,59,.35);
 }
-/* 2026-12-03：「プランの順に精査する」のカードは青（ユーザー希望。紫は好きではない）。優先・薄利の色より強く出す */
+/* 2026-12-03・壹後・繝ｩ繝ｳ縺ｮ鬆・↓邊ｾ譟ｻ縺吶ｋ縲阪・繧ｫ繝ｼ繝峨・髱抵ｼ医Θ繝ｼ繧ｶ繝ｼ蟶梧悍縲らｴｫ縺ｯ螂ｽ縺阪〒縺ｯ縺ｪ縺・ｼ峨ょ━蜈医・阮・茜縺ｮ濶ｲ繧医ｊ蠑ｷ縺丞・縺・*/
 .card.card--plan {
   border: 3px solid #1d4ed8;
   box-shadow: 0 0 0 3px #1d4ed8, 0 8px 28px rgba(29,78,216,.45);
@@ -418,7 +405,7 @@
 body.plan-mode .topbar { background: linear-gradient(135deg, #1e3a8a, #2563eb); }
 .card--plan .treasure-badge,
 .card--plan .hot-badge,
-/* 帯と重ならないよう、お宝・激熱バッジを帯の下へ */
+/* 蟶ｯ縺ｨ驥阪↑繧峨↑縺・ｈ縺・√♀螳昴・豼辭ｱ繝舌ャ繧ｸ繧貞ｸｯ縺ｮ荳九∈ */
 .card--priority .treasure-badge,
 .card--priority .hot-badge,
 .card--thinfast .treasure-badge,
@@ -427,7 +414,7 @@ body.plan-mode .topbar { background: linear-gradient(135deg, #1e3a8a, #2563eb); 
 .card--watch .hot-badge {
   top: 44px;
 }
-/* 2026-11-26：様子見中（仕入れたばかりで売れ行き待ち）のASIN。優先から外した印なので控えめなグレー */
+/* 2026-11-26・壽ｧ伜ｭ占ｦ倶ｸｭ・井ｻ募・繧後◆縺ｰ縺九ｊ縺ｧ螢ｲ繧瑚｡後″蠕・■・峨・ASIN縲ょ━蜈医°繧牙､悶＠縺溷魂縺ｪ縺ｮ縺ｧ謗ｧ縺医ａ縺ｪ繧ｰ繝ｬ繝ｼ */
 .watch-band {
   flex-shrink: 0;
   display: flex;
@@ -440,7 +427,7 @@ body.plan-mode .topbar { background: linear-gradient(135deg, #1e3a8a, #2563eb); 
   font-weight: 800;
 }
 
-/* 下スワイプ：後回しスタックが空のときのバウンス */
+/* 荳九せ繝ｯ繧､繝暦ｼ壼ｾ悟屓縺励せ繧ｿ繝・け縺檎ｩｺ縺ｮ縺ｨ縺阪・繝舌え繝ｳ繧ｹ */
 @keyframes bounce-down {
   0%   { transform: translateY(0); }
   30%  { transform: translateY(28px); }
@@ -452,6 +439,6 @@ body.plan-mode .topbar { background: linear-gradient(135deg, #1e3a8a, #2563eb); 
 
 </style>
 
-<script src="app.js?v=94"></script>
+<script src="app.js?v=95"></script>
 </body>
 </html>
