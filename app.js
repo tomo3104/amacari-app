@@ -277,6 +277,7 @@ async function loadArchive() {
   try {
     const data = await gasFetch("archive");
     state.archiveLastItems = data.items || [];  // 並び替えの切り替えで読み直さないため
+    updatePlanTabBadge();
     renderArchive(data.items || [], data.autoMatched || []);
     if ((data.autoMatched || []).length) refreshPendingPurchaseBadge();
   } catch (e) {
@@ -891,8 +892,11 @@ function buildCardEl(card) {
   // を検出して専用バッジを表示する。RTタブの通知が多すぎて慣れが生じ、本当に
   // 良い商品を見逃していた問題への対応（Discord通知の絞り込みと同じ基準）。
   const isTreasure = (card.name || "").includes("[お宝]");
+  // 2026-12-03：「プランの順に精査する」で並べたカードは青で特別扱い（ユーザー：普段と同じ画面だと特別感がなく、しっかり見る気持ちになりにくい）
+  const planPos = planReviewPos(card);
   el.className = [
     "card",
+    planPos >= 0 ? "card--plan" : "",
     isTreasure ? "card--treasure" : "",
     isHot ? "card--hot" : "",
     // 2026-11-21：優先精査カードが通常カードと見分けにくい（小さなラベルだけだった）
@@ -946,7 +950,8 @@ function buildCardEl(card) {
     <div class="swipe-flag flag-nope">却下</div>
     <div class="swipe-flag flag-skip">あとで</div>
     <div class="swipe-flag flag-back">戻る</div>
-    ${card.priority ? `<div class="priority-band">⭐ 優先精査<span class="priority-band-reason">${escapeHtml(card.priority_reason || "")}</span></div>`
+    ${planPos >= 0 ? planBandHtml(card, planPos)
+      : card.priority ? `<div class="priority-band">⭐ 優先精査<span class="priority-band-reason">${escapeHtml(card.priority_reason || "")}</span></div>`
       : card.watch_until ? `<div class="watch-band">⏸ 様子見中<span class="priority-band-reason">仕入れた商品の売れ行き待ち・${escapeHtml(formatWatchUntil(card.watch_until))}まで優先から外しています</span></div>`
       : card.thin_fast ? `<div class="thinfast-band">🔄 高回転・薄利<span class="priority-band-reason">約${escapeHtml(String(card.thin_fast_days))}日で売れる見込み</span></div>` : ""}
     ${thumb}
@@ -2089,6 +2094,9 @@ document.getElementById("purchase-confirm-btn").addEventListener("click", async 
       await gasPost("purchased", { row: card.row, kind: card.kind || "hits", date: input.date });
       refreshPendingPurchaseBadge();
       dropArchiveItem(archiveKey(card));
+      // 2026-12-03：プランの📌キープ中から仕入確定したときも一覧から消す
+      updatePlanTabBadge();
+      if (dashData && !document.getElementById("plan-body").closest(".hidden")) renderPlan();
       if (li) {
         const group = li.closest(".archive-group");
         li.remove();
@@ -2775,6 +2783,13 @@ const PLAN_MIN_PROFIT = 500;
 const PLAN_THIN_MAX_DAYS = 15;
 const PLAN_MAX_PICKS = 12;
 const PLAN_SPARE = 5;
+// 2026-12-03：枠の混ぜ方。0=⭐優先・1=🔄高回転・薄利・2=通常。10枚で優先6・通常3・薄利1（ユーザー案を元に、
+// 通常に速くて差益の大きいカードが多いため通常を少し厚く）。1〜2週間後に枠ごとの仕入れ数と売れた日数で見直す。
+const PLAN_SLOT_PATTERN = [0, 0, 2, 0, 1, 0, 2, 0, 0, 2];
+const PLAN_FALLBACK_ORDER = [0, 2, 1]; // その枠が空のときに埋める順
+const PLAN_SLOW_DAYS = 30;  // 売れる目安がこれを超えるカードは…
+const PLAN_MAX_SLOW = 2;    // …プラン（本命）に2枚まで
+const PLAN_MAX_UNKNOWN = 1; // 売れる目安が分からないカード（優先だけ入る）は1枚まで
 
 // 2026-11-24追加：プランの進み具合をこの端末に記録する（日付が変わるとリセット）。
 //   shown：今日プランに出したカード／judged：その判定／bought：今日この端末で仕入確定した想定利益
@@ -2802,6 +2817,48 @@ function planNoteJudgment(card, judgment) {
   log.ev[key] = planCardEv(card);
   if (log.shown[key]) log.judged[key] = judgment;
   writePlanLog(log);
+  planReviewAfterJudge(card, judgment);
+}
+
+// 2026-12-03：プランのモード（startPlanReview で開始）。state.planReview = { keys, tiers, judged }
+function planReviewPos(card) {
+  const pr = state.planReview;
+  return pr ? pr.keys.indexOf(cardKey(card)) : -1;
+}
+function planBandHtml(card, pos) {
+  const pr = state.planReview;
+  const tier = pr.tiers[cardKey(card)];
+  const tierLabel = tier === 0 ? "⭐ 優先" : tier === 1 ? "🔄 高回転・薄利" : "通常";
+  return `<div class="plan-band">📋 今日のプラン ${pos + 1}/${pr.keys.length}<span class="priority-band-reason">${tierLabel}${card.priority_reason ? `・${escapeHtml(card.priority_reason)}` : ""}</span></div>`;
+}
+function planReviewInPool(key) {
+  return (state.cards || []).some(c => cardKey(c) === key) || (state.rtCards || []).some(c => cardKey(c) === key);
+}
+function planReviewAfterJudge(card, judgment) {
+  const pr = state.planReview;
+  if (!pr) return;
+  const key = cardKey(card);
+  if (pr.keys.indexOf(key) < 0) return;
+  pr.judged[key] = judgment;
+  const left = pr.keys.filter(k => k !== key && !pr.judged[k] && planReviewInPool(k));
+  if (left.length) return;
+  endPlanReview(true);
+}
+function endPlanReview(completed) {
+  const pr = state.planReview;
+  state.planReview = null;
+  document.body.classList.remove("plan-mode");
+  if (!completed || !pr) return;
+  const vals = Object.values(pr.judged);
+  const buy = vals.filter(j => j === "購入済み").length;
+  const cand = vals.filter(j => j === "仕入れ対象").length;
+  const rej = vals.filter(j => j === "却下").length;
+  showToast(`📋 プラン完了！ 仕入 ${buy}・仕入候補 ${cand}・却下 ${rej}。ここからは普段の精査です`);
+  // 残りのカードを青から普段の見た目に戻す（スワイプのアニメーションが終わってから）
+  setTimeout(() => {
+    renderStack();
+    if ((state.rtCards || []).length) renderRtStack();
+  }, 450);
 }
 
 // 2026-11-26 ③：1枚精査するごとの見込み利益＝そのカードの差益×過去の仕入れ率。
@@ -2953,17 +3010,125 @@ function buildTodayPlan(remaining) {
     || (a.monthly == null) - (b.monthly == null)
     || (b.monthly || 0) - (a.monthly || 0)
     || b.profit - a.profit);
+  // 2026-12-03：枠を順に埋めるのをやめ、PLAN_SLOT_PATTERN の順（優先6・通常3・薄利1）で混ぜる。
+  //   ユーザーの心配：優先だけで組むと回転が遅い商品に偏るおそれ（月30万を在庫を抱えず・薄利にもならないバランスで）。
+  //   12/3時点では通常カードにも「15日以内に売れて差益が大きい」ものが多い（通常92枚中43枚）のに、
+  //   優先3〜4枚で目標に届いてしまい通常は一度もプランに入っていなかった。
+  //   その枠にカードが無ければほかの枠から埋める。回転の歯止め：目安31日以上は2枚まで・目安不明は1枚まで（予備は別に数える）。
+  const queues = [[], [], []];
+  cands.forEach(c => queues[c.tier].push(c));
   const picks = [], spare = [];
   let sum = 0;
-  for (const c of cands) {
-    if (seen.has(c.card.asin)) continue;
-    seen.add(c.card.asin);
-    // 2026-12-01：「あと○円」は実売見込みなので、カードの差益（想定）も実売見込みに直して足す
-    if (sum < remaining && picks.length < PLAN_MAX_PICKS) { picks.push(c); sum += realProfit(c.profit); }
-    else if (spare.length < PLAN_SPARE) spare.push(c);
-    else break;
+  const caps = { picks: { slow: 0, unknown: 0 }, spare: { slow: 0, unknown: 0 } };
+  const allowed = (c, cap) => {
+    if (seen.has(c.card.asin)) return false;
+    if (c.days == null) return cap.unknown < PLAN_MAX_UNKNOWN;
+    if (c.days > PLAN_SLOW_DAYS) return cap.slow < PLAN_MAX_SLOW;
+    return true;
+  };
+  const take = (tier, cap) => {
+    const order = [tier, ...PLAN_FALLBACK_ORDER.filter(t => t !== tier)];
+    for (const t of order) {
+      const q = queues[t];
+      const i = q.findIndex(c => allowed(c, cap));
+      if (i >= 0) {
+        const [c] = q.splice(i, 1);
+        seen.add(c.card.asin);
+        if (c.days == null) cap.unknown++;
+        else if (c.days > PLAN_SLOW_DAYS) cap.slow++;
+        return c;
+      }
+    }
+    return null;
+  };
+  let slot = 0;
+  // 2026-12-01：「あと○円」は実売見込みなので、カードの差益（想定）も実売見込みに直して足す
+  while (sum < remaining && picks.length < PLAN_MAX_PICKS) {
+    const c = take(PLAN_SLOT_PATTERN[slot++ % PLAN_SLOT_PATTERN.length], caps.picks);
+    if (!c) break;
+    picks.push(c);
+    sum += realProfit(c.profit);
+  }
+  while (spare.length < PLAN_SPARE) {
+    const c = take(PLAN_SLOT_PATTERN[slot++ % PLAN_SLOT_PATTERN.length], caps.spare);
+    if (!c) break;
+    spare.push(c);
   }
   return { picks, spare, sum, poolSize: cands.length };
+}
+
+// 2026-12-03：プランの枠の内訳（例「⭐4・通常2・🔄1」）
+function planMixLabel(picks) {
+  if (!picks.length) return "";
+  const n = [0, 1, 2].map(t => picks.filter(c => c.tier === t).length);
+  const parts = [n[0] ? `⭐${n[0]}` : "", n[2] ? `通常${n[2]}` : "", n[1] ? `🔄${n[1]}` : ""].filter(Boolean);
+  return `<br>内訳 ${parts.join("・")}`;
+}
+
+// 2026-12-03：📌 キープ中（仕入候補）。ユーザー：その場で「いったんキープ」にした商品を忘れて買い逃すことが多い。
+//   12/3時点で仕入候補41件・うち8日以上前が19件。仕入候補にしてから PLAN_KEEP_DAYS 日以内のものをプランの上に出す。
+//   「今日あと○円」には足さない（まだ買っていないので）。古いものは件数だけ出して仕入候補タブで整理してもらう。
+const PLAN_KEEP_DAYS = 7;
+let planKeepRequested = false;
+function planKeepItems() {
+  const items = (state.archiveLastItems || []).filter(i => i.judgment === "仕入れ対象");
+  const withAge = items.map(i => ({ item: i, age: archiveAgeDays(archiveAddedAt(i)) }));
+  const fresh = withAge.filter(x => x.age == null || x.age <= PLAN_KEEP_DAYS)
+    .sort((a, b) => (Number(b.item.diff) || 0) - (Number(a.item.diff) || 0));
+  const old = withAge.filter(x => x.age != null && x.age > PLAN_KEEP_DAYS);
+  return { fresh, old };
+}
+function updatePlanTabBadge() {
+  const tab = document.querySelector('.tab[data-view="plan"]');
+  if (!tab || !state.archiveLastItems) return;
+  const n = planKeepItems().fresh.length;
+  tab.textContent = n ? `プラン 📌${n}` : "プラン";
+}
+function loadPlanKeep() {
+  if (planKeepRequested) return;
+  planKeepRequested = true;
+  gasFetch("archive").then(data => {
+    state.archiveLastItems = data.items || [];
+    updatePlanTabBadge();
+    if (dashData) renderPlan();
+  }).catch(() => { planKeepRequested = false; });
+}
+function planKeepHtml() {
+  if (!state.archiveLastItems) {
+    return `<section class="dash-card plan-keep"><h3 class="plan-keep-title">📌 キープ中</h3><p class="dash-sub">読み込み中…</p></section>`;
+  }
+  const { fresh, old } = planKeepItems();
+  if (!fresh.length && !old.length) return "";
+  state.planKeepMap = new Map(fresh.map(x => [archiveKey(x.item), x.item]));
+  const total = fresh.reduce((s, x) => s + Math.max(0, Number(x.item.diff) || 0), 0);
+  const rows = fresh.map(({ item, age }) => {
+    const name = String(item.name || "").replace(/\[[^\]]*\]/g, "").trim();
+    const info = marketplaceInfo(item.mercari_url);
+    return `
+      <li class="plan-keep-item" data-key="${escapeAttr(archiveKey(item))}">
+        ${item.image_url ? `<img class="plan-keep-thumb" src="${escapeAttr(item.image_url)}" alt="">` : `<div class="plan-keep-thumb"></div>`}
+        <div class="plan-keep-info">
+          <div class="plan-keep-name">${escapeHtml(name.length > 40 ? name.slice(0, 40) + "…" : name)}</div>
+          <div class="dash-plan-figs">
+            <span>差益 <b>${formatYen(item.diff)}</b></span>
+            <span>仕入 ${formatYen(item.mercari_price)}</span>
+            <span class="${age != null && age >= 4 ? "plan-keep-old" : ""}">キープ${age == null ? "" : age === 0 ? " 今日から" : ` ${age}日目`}</span>
+          </div>
+          <div class="plan-keep-actions">
+            <a class="${info.cls}" href="${escapeAttr(item.mercari_url)}">${info.label}で見る</a>
+            <button data-keep-action="buy">仕入確定</button>
+            <button data-keep-action="skip">見送る</button>
+          </div>
+        </div>
+      </li>`;
+  }).join("");
+  return `
+    <section class="dash-card plan-keep">
+      <h3 class="plan-keep-title">📌 キープ中 ${fresh.length}件</h3>
+      ${fresh.length ? `<p class="dash-sub">仕入候補にしたまま買っていない商品（${PLAN_KEEP_DAYS}日以内）。全部買えば 実売見込み <b>+${dashYen(realProfit(total))}</b>（「今日あと○円」には入れていません）。売れていないか確かめてから決めてください。</p>
+      <ul class="plan-keep-list">${rows}</ul>` : ""}
+      ${old.length ? `<p class="plan-keep-stale">${PLAN_KEEP_DAYS}日より前のキープが <b>${old.length}件</b> 残っています（売り切れている可能性が高い）。<button class="plan-keep-goto">仕入候補タブで整理する</button></p>` : ""}
+    </section>`;
 }
 
 function dashPlanHtml(m) {
@@ -3001,11 +3166,12 @@ function dashPlanHtml(m) {
         <p class="dash-sub">${head}</p>
       </div>
     </div>`;
+  const keepHtml = planKeepHtml();
   if (remaining <= 0) {
-    return `<section class="dash-card">${goalHtml}${evHtml}</section>`;
+    return `<section class="dash-card">${goalHtml}${evHtml}</section>${keepHtml}`;
   }
   if (!state.cards.length && !(state.rtCards || []).length) {
-    return `<section class="dash-card">${goalHtml}${evHtml}<p class="dash-sub">精査待ちのカードを読み込み中です。少し待って「↻ 組み直す」を押してください。</p></section>`;
+    return `<section class="dash-card">${goalHtml}${evHtml}<p class="dash-sub">精査待ちのカードを読み込み中です。少し待って「↻ 組み直す」を押してください。</p></section>${keepHtml}`;
   }
   const plan = buildTodayPlan(remaining);
   lastPlan = plan;
@@ -3061,14 +3227,18 @@ function dashPlanHtml(m) {
       ${goalHtml}
       ${evHtml}
       ${progHtml}
+    </section>
+    ${keepHtml}
+    <section class="dash-card">
+      <h3 class="plan-keep-title">📋 今日のプラン</h3>
       ${plan.picks.length ? `
         <button id="plan-start-btn" class="dash-plan-start">▶ プランの順に精査する（${plan.picks.length + plan.spare.length}枚を山の先頭へ）</button>
         <p class="dash-plan-sum">この${plan.picks.length}枚を全部買えたら 実売見込み <b>+${dashYen(plan.sum)}</b>${reach ? (stageDone ? `（${dashYen(target)}に届く）` : "（今日の段に届く）") : `（あと${dashYen(remaining - plan.sum)}足りない）`}<br>
-          仕入れ資金 ${dashYen(capital)}${avgDays != null ? `・平均 約${avgDays}日で回収` : ""}</p>
+          仕入れ資金 ${dashYen(capital)}${avgDays != null ? `・平均 約${avgDays}日で売れる見込み` : ""}${planMixLabel(plan.picks)}</p>
         <ol class="dash-plan">${plan.picks.map(row).join("")}</ol>
         ${plan.spare.length ? `<div class="dash-plan-spare-head">精査で落ちたときの予備</div><ol class="dash-plan is-spare">${plan.spare.map(row).join("")}</ol>` : ""}`
       : `<p class="dash-callout">条件に合うカードがいまはありません（売れる目安${PLAN_MAX_DAYS}日以内・月利回り${Math.round(PLAN_MIN_MONTHLY * 100)}%以上・差益${PLAN_MIN_PROFIT}円以上）。</p>`}
-      <p class="dash-sub">タップでそのカードを開きます。⭐優先→🔄高回転・薄利→通常の順。🔄高回転・薄利は売れる目安${PLAN_THIN_MAX_DAYS}日以内だけを短い順に、ほかの枠は月利回り（差益÷仕入れ値×30÷売れる目安日数）の高い順。売れる目安${PLAN_MAX_DAYS}日超・月利回り${Math.round(PLAN_MIN_MONTHLY * 100)}%未満は資金が寝るので外しています。Amazon本体がカートを取っている商品と、カートが無い商品も外しています（本体がいてもカートを取っていなければ入ります）。${(state.rtCards || []).length ? "" : "RTのカードは読み込みが終わると加わります。"}</p>
+      <p class="dash-sub">タップでそのカードを開きます。⭐優先6・通常3・🔄高回転・薄利1の割合で混ぜています（枠が空ならほかの枠から）。売れる目安${PLAN_SLOW_DAYS}日超は${PLAN_MAX_SLOW}枚まで・目安不明は${PLAN_MAX_UNKNOWN}枚まで。🔄高回転・薄利は売れる目安${PLAN_THIN_MAX_DAYS}日以内だけを短い順に、ほかの枠は月利回り（差益÷仕入れ値×30÷売れる目安日数）の高い順。売れる目安${PLAN_MAX_DAYS}日超・月利回り${Math.round(PLAN_MIN_MONTHLY * 100)}%未満は資金が寝るので外しています。Amazon本体がカートを取っている商品と、カートが無い商品も外しています（本体がいてもカートを取っていなければ入ります）。${(state.rtCards || []).length ? "" : "RTのカードは読み込みが終わると加わります。"}</p>
     </section>`;
 }
 
@@ -3083,6 +3253,11 @@ async function loadPlan(fresh) {
     planRtRequested = true;
     loadRtCards().then(renderPlan);
   }
+  // 2026-12-03：📌 キープ中（仕入候補）も裏で読む。「↻ 組み直す」では読み直す
+  if (fresh === true) planKeepRequested = false;
+  if (fresh === true || !state.archiveLastItems) loadPlanKeep();
+  // プランのモードのまま、プランのカードがもう山に無ければ終わらせる
+  if (state.planReview && !state.planReview.keys.some(k => !state.planReview.judged[k] && planReviewInPool(k))) endPlanReview(false);
   if (dashData && fresh !== true) renderPlan();
   else body.innerHTML = '<p class="log-loading">読み込み中…</p>';
   updated.textContent = "読み込み中…";
@@ -3122,6 +3297,13 @@ let lastPlan = null;
 function startPlanReview() {
   if (!lastPlan) return;
   const order = [...lastPlan.picks, ...lastPlan.spare];
+  // 2026-12-03：プランのモードに入る（カードを青に・上部を青に・最後の1枚で「プラン完了」）
+  state.planReview = {
+    keys: order.map(c => cardKey(c.card)),
+    tiers: Object.fromEntries(order.map(c => [cardKey(c.card), c.tier])),
+    judged: {},
+  };
+  document.body.classList.add("plan-mode");
   [["amacari", "cards", "skipStack"], ["rt", "rtCards", "rtSkipStack"]].forEach(([src, cardsKey, skipKey]) => {
     const keys = order.filter(c => c.src === src).map(c => cardKey(c.card));
     if (!keys.length) return;
@@ -3138,8 +3320,38 @@ function startPlanReview() {
 }
 
 // プランの行をタップ → そのカードを山の先頭に出して、そのタブへ（再読み込みはしない）
-document.getElementById("plan-body").addEventListener("click", e => {
+document.getElementById("plan-body").addEventListener("click", async e => {
   if (e.target.closest("#plan-start-btn")) { startPlanReview(); return; }
+  // 2026-12-03：📌 キープ中の操作
+  if (e.target.closest(".plan-keep-goto")) {
+    els.archiveModeSelect.value = "normal";
+    document.querySelector('.tab[data-view="archive"]').click();
+    return;
+  }
+  const keepBtn = e.target.closest("button[data-keep-action]");
+  if (keepBtn) {
+    const li = keepBtn.closest(".plan-keep-item");
+    const item = (state.planKeepMap || new Map()).get(li.dataset.key);
+    if (!item) return;
+    if (keepBtn.dataset.keepAction === "buy") {
+      // 仕入候補タブの「購入済みにする」と同じ（売上管理シートへの記録・Amazon出品まで）
+      openPurchaseModal(item, "archive", "archive");
+      return;
+    }
+    if (!confirm("このキープを見送ります（却下：未購入）。よろしいですか？")) return;
+    keepBtn.disabled = true;
+    try {
+      await gasPost(archiveJudgeAction(item), { row: item.row, judgment: "却下", reason: "未購入", noLog: true });
+      dropArchiveItem(archiveKey(item));
+      refreshPendingPurchaseBadge();
+      updatePlanTabBadge();
+      renderPlan();
+    } catch (err) {
+      keepBtn.disabled = false;
+      alert("更新に失敗しました。");
+    }
+    return;
+  }
   const btn = e.target.closest(".dash-plan-open");
   if (!btn) return;
   const isRt = btn.dataset.src === "rt";
@@ -3587,6 +3799,18 @@ async function refreshRtAlert() {
 }
 setInterval(refreshRtAlert, 15 * 60 * 1000);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) refreshRtAlert(); });
+
+// 2026-12-03：ヤフーフリマの出品ページから戻ると画面が少し拡大されたままになる（iPhoneのSafari。メルカリ・ラクマでは起きない）。
+// 戻ったとき（前の画面の保存から復元＝pageshow の persisted）に、表示倍率の上限を一瞬1倍にして等倍へ戻す。
+function resetPageZoom() {
+  const meta = document.querySelector('meta[name="viewport"]');
+  if (!meta) return;
+  const orig = meta.getAttribute("content");
+  if (/maximum-scale/.test(orig)) return;
+  meta.setAttribute("content", `${orig}, maximum-scale=1`);
+  setTimeout(() => meta.setAttribute("content", orig), 400);
+}
+window.addEventListener("pageshow", e => { if (e.persisted) resetPageZoom(); });
 
 // ---------- 起動 ----------
 

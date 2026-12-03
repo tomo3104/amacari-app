@@ -1076,6 +1076,20 @@ body {
   .plan-ring-bar, .plan-celebrate-box, .plan-celebrate-plus { transition: none; animation: none; }
 }
 .dash-plan-start { display: block; width: 100%; margin-top: 10px; padding: 11px 12px; border: 0; border-radius: 10px; background: #2a78d6; color: #fff; font-size: 14px; font-weight: 700; cursor: pointer; }
+/* 2026-12-03：📌 キープ中（仕入候補をプランの上に） */
+.plan-keep { border-left: 4px solid #2563eb; }
+.plan-keep-title { margin: 0 0 6px; font-size: 15px; font-weight: 800; color: var(--navy); }
+.plan-keep-list { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.plan-keep-item { display: flex; gap: 10px; padding: 8px; border-radius: 10px; background: #eff6ff; }
+.plan-keep-thumb { flex: none; width: 64px; height: 64px; border-radius: 8px; object-fit: cover; background: #dbe4f0; }
+.plan-keep-info { flex: 1; min-width: 0; }
+.plan-keep-name { font-size: 12.5px; font-weight: 700; color: var(--navy); line-height: 1.4; overflow-wrap: anywhere; }
+.plan-keep-old { color: #b45309; font-weight: 700; }
+.plan-keep-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.plan-keep-actions a, .plan-keep-actions button { padding: 6px 10px; border-radius: 8px; font-size: 12.5px; font-weight: 700; text-decoration: none; border: 1px solid #c7d2e3; background: #fff; color: var(--navy); cursor: pointer; }
+.plan-keep-actions button[data-keep-action="buy"] { background: #2563eb; border-color: #2563eb; color: #fff; }
+.plan-keep-stale { margin: 8px 0 0; font-size: 12px; color: #6b6a66; }
+.plan-keep-goto { margin-left: 6px; padding: 4px 8px; border-radius: 8px; border: 1px solid #c7d2e3; background: #fff; font-size: 12px; font-weight: 700; color: var(--navy); cursor: pointer; }
 
 /* Amazon価格インライン編集 */
 .card-grid .price-val { color: var(--navy); }
