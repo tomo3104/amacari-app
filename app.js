@@ -720,7 +720,28 @@ function formatQsLine(card) {
     sellers = `／新品${q.new_sellers}人${fba}`;
   }
   const days = (q.days !== null && q.days !== undefined) ? `<br>⏱ 売れる目安 <b>約${q.days}日</b>` : "";
-  return `<div class="qs-line ${cls}">📦 月平均 <b>${avg}</b>個${recent}${sellers}${days}${buyboxHtml(q)}</div>`;
+  return `<div class="qs-line ${cls}">📦 月平均 <b>${avg}</b>個${recent}${sellers}${days}${buyboxHtml(q)}${cartProfitHtml(card)}</div>`;
+}
+
+// 2026-12-03：カート価格で計算した差益。カードの差益はヒット時のAmazon価格（list.json）で出しているので、
+// 今カートを取っている出品の価格で売った場合の差益も出す（実際の利益は想定の約7割だったズレを仕入れ前に減らす）。
+// FBA手数料＝Amazon価格−損益分岐点(pmax)。カート価格が無い・カートなしの時は出さない。
+const CART_PROFIT_WARN_RATIO = 0.8; // カート価格の差益がカードの差益のこれ未満なら赤で注意
+function cartProfit(card) {
+  const q = card.qs;
+  if (!q || !(Number(q.buybox_price) > 0)) return null;
+  const amazon = Number(card.amazon_price), pmax = Number(card.pmax), price = Number(card.mercari_price);
+  if (!(amazon > 0) || !Number.isFinite(pmax) || !Number.isFinite(price)) return null;
+  const fee = amazon - pmax;
+  return Math.round(Number(q.buybox_price) - fee - price);
+}
+function cartProfitHtml(card) {
+  const cp = cartProfit(card);
+  if (cp == null) return "";
+  const base = Number(card.pmax) - Number(card.mercari_price);
+  if (Math.abs(cp - base) < 100) return ""; // ほぼ同じなら出さない
+  const bad = cp < PLAN_MIN_PROFIT || cp < base * CART_PROFIT_WARN_RATIO;
+  return `<br><span class="${bad ? "bb-bad" : "bb-good"}">💴 カート価格だと差益 ${formatYen(cp)}${cp < base ? `（${formatYen(base - cp)}少ない）` : ""}</span>`;
 }
 
 // 2026-12-03：カートを取っている出品の種類（qs_sales.py の N・O列）。ユーザーの考え：
@@ -2977,7 +2998,10 @@ function planNoteBought(key, profit, date) {
 
 function planCardFigures(card) {
   const price = Number(card.mercari_price);
-  const profit = Number(card.pmax) - price; // カードの「利益額」と同じ（損益分岐点−価格）
+  // カードの「利益額」と同じ（損益分岐点−価格）。2026-12-03：カート価格で計算した差益の方が少なければそちらを使う
+  const base = Number(card.pmax) - price;
+  const cp = cartProfit(card);
+  const profit = cp != null && cp < base ? cp : base;
   const days = card.qs && card.qs.status === "ok" && card.qs.days != null ? Number(card.qs.days) : null;
   const monthly = days && price > 0 ? (profit / price) * (30 / Math.max(days, 1)) : null;
   return { price, profit, days, monthly };
