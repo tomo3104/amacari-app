@@ -3847,7 +3847,9 @@ window.addEventListener("pageshow", e => { if (e.persisted) resetPageZoom(); });
 const IS_DESKTOP_POINTER = !!(window.matchMedia && window.matchMedia("(hover: hover) and (pointer: fine)").matches);
 if (IS_DESKTOP_POINTER) {
   document.addEventListener("click", e => {
-    if (!e.isTrusted || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+    // Tampermonkey「Amacari リンクを裏タブで開く」が入っていれば、そちらが先に開いて defaultPrevented になる
+    // （ページ側のこの方法だとChromeでは手前に来てしまうため、こちらは別タブで開くだけの予備）
+    if (e.defaultPrevented || !e.isTrusted || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
     const a = e.target.closest && e.target.closest("a[href]");
     if (!a) return;
     let url;
