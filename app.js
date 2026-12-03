@@ -1906,6 +1906,13 @@ function openReasonModal(card, source) {
   els.modal.classList.remove("hidden");
 }
 
+function reportGenericModel(card) {
+  if (!card || !card.model) return;
+  gasPost("reportModel", { model: card.model, asin: card.asin, name: card.name, mercari_url: card.mercari_url }).catch(err => {
+    console.error("型番通報に失敗:", err);
+  });
+}
+
 function closeReasonModal() {
   state.pendingReject = null;
   state.swipeBlocked = false;
@@ -1928,6 +1935,8 @@ els.reasonGrid.addEventListener("click", e => {
   closeReasonModal();
   if (!card) return;
   judge(card, "却下", reason, source);
+  // 2026-12-03：規格名は型番そのものがノイズなので、型番通報も送る（後でcleanup_list.pyのルールに足す）
+  if (reason === "汎用語・規格名") reportGenericModel(card);
   // 2026-10-23追加：「価格変動」「不一致」は却下に加えて、後から自動で
   // 再調査できるようバックエンドのキュー／シートに積んでおく（バックグラウンド
   // 処理なのでここでは待たず、失敗してもconsoleログのみ）。
@@ -1957,6 +1966,7 @@ els.otherSubmit.addEventListener("click", () => {
   const text = els.otherText.value.trim() || "その他";
   closeReasonModal();
   if (card) judge(card, "却下", text, source);
+  if (card && /汎用|規格/.test(text)) reportGenericModel(card);
 });
 // キーボードの確定（改行）キーでも記録する。日本語の変換確定中（isComposing）は無視
 els.otherText.addEventListener("keydown", e => {
