@@ -719,7 +719,32 @@ function formatQsLine(card) {
     sellers = `／新品${q.new_sellers}人${fba}`;
   }
   const days = (q.days !== null && q.days !== undefined) ? `<br>⏱ 売れる目安 <b>約${q.days}日</b>` : "";
-  return `<div class="qs-line ${cls}">📦 月平均 <b>${avg}</b>個${recent}${sellers}${days}</div>`;
+  return `<div class="qs-line ${cls}">📦 月平均 <b>${avg}</b>個${recent}${sellers}${days}${buyboxHtml(q)}</div>`;
+}
+
+// 2026-12-03：カートを取っている出品の種類（qs_sales.py の N・O列）。ユーザーの考え：
+// 本体がいてもカートを取っていなければ商機／カートなしは出品しても売れにくい／自己発送がカートならFBAの自分は挑める。
+// 販売数係が調べた瞬間の状態なので、精査時と違うこともある。
+function buyboxHtml(q) {
+  const bb = q.buybox;
+  if (!bb) return "";
+  const price = (q.buybox_price !== null && q.buybox_price !== undefined && q.buybox_price > 0)
+    ? ` ¥${Number(q.buybox_price).toLocaleString()}` : "";
+  let note = "", cls = "";
+  if (bb === "Amazon本体") { note = "（本体がカート）"; cls = "bb-bad"; }
+  else if (bb === "なし") { note = "（出しても売れにくい）"; cls = "bb-bad"; }
+  else if (bb === "自己発送") { note = "（FBAなら挑める）"; cls = "bb-good"; }
+  else if (bb === "FBA" && q.amazon_seller) { note = "（本体はカート外）"; cls = "bb-good"; }
+  const label = bb === "なし" ? "カートなし" : `カート：${bb}`;
+  return `<br><span class="${cls}">🛒 ${label}${price}${note}</span>`;
+}
+
+// 2026-12-03：プランから外す「Amazon本体」判定。カートの持ち主が分かれば本体がカートを取っている時だけ。
+// 持ち主が未取得（12/3より前の行）の時は、従来通り本体が出品しているだけで外す。
+function planAmazonBlocks(q) {
+  if (!q) return false;
+  if (q.buybox) return q.buybox === "Amazon本体";
+  return !!q.amazon_seller;
 }
 
 // 2026-11-21追加：上スワイプ（後回し）で優先カードを通り過ぎた時に、残っている
@@ -2913,7 +2938,9 @@ function buildTodayPlan(remaining) {
     else if (f.days > PLAN_MAX_DAYS || f.monthly < PLAN_MIN_MONTHLY) return;
     if (!card.priority && card.thin_fast && (f.days == null || f.days > PLAN_THIN_MAX_DAYS)) return;
     // 2026-11-26：Amazon本体がいる商品はユーザーが相乗りを避けているので、プランには入れない（ARには出る）
-    if (card.qs && card.qs.amazon_seller) return;
+    // 2026-12-03：本体が出品していてもカートを取っていなければ外さない（planAmazonBlocks）。カートなしは売れにくいので外す。
+    if (planAmazonBlocks(card.qs)) return;
+    if (card.qs && card.qs.buybox === "なし") return;
     // 2026-11-26：様子見中（仕入れたばかりで売れ行き待ち）のASINもプランに入れない
     if (card.watch_until) return;
     const tier = card.priority ? 0 : card.thin_fast ? 1 : 2;
@@ -3041,7 +3068,7 @@ function dashPlanHtml(m) {
         <ol class="dash-plan">${plan.picks.map(row).join("")}</ol>
         ${plan.spare.length ? `<div class="dash-plan-spare-head">精査で落ちたときの予備</div><ol class="dash-plan is-spare">${plan.spare.map(row).join("")}</ol>` : ""}`
       : `<p class="dash-callout">条件に合うカードがいまはありません（売れる目安${PLAN_MAX_DAYS}日以内・月利回り${Math.round(PLAN_MIN_MONTHLY * 100)}%以上・差益${PLAN_MIN_PROFIT}円以上）。</p>`}
-      <p class="dash-sub">タップでそのカードを開きます。⭐優先→🔄高回転・薄利→通常の順。🔄高回転・薄利は売れる目安${PLAN_THIN_MAX_DAYS}日以内だけを短い順に、ほかの枠は月利回り（差益÷仕入れ値×30÷売れる目安日数）の高い順。売れる目安${PLAN_MAX_DAYS}日超・月利回り${Math.round(PLAN_MIN_MONTHLY * 100)}%未満は資金が寝るので外しています。Amazon本体がいる商品も外しています。${(state.rtCards || []).length ? "" : "RTのカードは読み込みが終わると加わります。"}</p>
+      <p class="dash-sub">タップでそのカードを開きます。⭐優先→🔄高回転・薄利→通常の順。🔄高回転・薄利は売れる目安${PLAN_THIN_MAX_DAYS}日以内だけを短い順に、ほかの枠は月利回り（差益÷仕入れ値×30÷売れる目安日数）の高い順。売れる目安${PLAN_MAX_DAYS}日超・月利回り${Math.round(PLAN_MIN_MONTHLY * 100)}%未満は資金が寝るので外しています。Amazon本体がカートを取っている商品と、カートが無い商品も外しています（本体がいてもカートを取っていなければ入ります）。${(state.rtCards || []).length ? "" : "RTのカードは読み込みが終わると加わります。"}</p>
     </section>`;
 }
 
