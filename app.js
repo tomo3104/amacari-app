@@ -3817,9 +3817,20 @@ async function refreshRtAlert() {
   const el = document.getElementById("rt-alert");
   try {
     const s = await gasFetch("rtStatus");
+    // 2026-12-04：フリマ監視（FR）が6時間検知なしでも同じ帯を出す（RT/RRとFRは別々に止まることがある）
+    const lines = [];
+    const hints = [];
     if (s && s.stalled) {
-      el.innerHTML = `⚠ ミニPCのRT・RRが止まっています（最後に動いたのは ${escapeHtml(fmtMdHm(s.last_move))}）`
-        + `<small>ミニPCのChromeでメルカリのタブを開き、RTのボタンで再開してください（確認 ${escapeHtml(fmtMdHm(s.checked_at))}）</small>`;
+      lines.push(`⚠ ミニPCのRT・RRが止まっています（最後に動いたのは ${escapeHtml(fmtMdHm(s.last_move))}）`);
+      hints.push("メルカリのタブを開き、RTのボタンで再開");
+    }
+    if (s && s.fr_stalled) {
+      lines.push(`⚠ ミニPCのフリマ監視が止まっています（最後の検知 ${escapeHtml(fmtMdHm(s.fr_last))}）`);
+      hints.push("フリマウォッチのタイムラインのタブと、フリマ監視サーバー（黒い画面）を確認");
+    }
+    if (lines.length) {
+      el.innerHTML = lines.join("<br>")
+        + `<small>ミニPCのChromeで${hints.join("・")}してください（確認 ${escapeHtml(fmtMdHm(s.checked_at))}）</small>`;
       el.classList.remove("hidden");
     } else {
       el.classList.add("hidden");
