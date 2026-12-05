@@ -2621,7 +2621,9 @@ function formatHitTime(dateStr) {
 // いきなり1日1万円（実売）だと遠すぎてつらいので、今の実力（実売で月8〜10万）のすぐ上から段を上る。
 // どこかの月で今の段に届いたら、次の段に上がる（この端末に記録・下がらない）。
 // REAL_PROFIT_FACTOR は月1回くらい実際の売れ方で答え合わせして直す。
-const REAL_PROFIT_FACTOR = 0.7;
+// 2026-12-05：0.7→0.6。SP-APIの入金明細（売れた542個）と突き合わせると、売れた分の実利益は想定の68%、
+//   返金・納品送料等を差し引くと約60%（月額登録料は別）。差のほぼ全部は売るまでのカート価格の下落
+const REAL_PROFIT_FACTOR = 0.6;
 const GOAL_STAGES = [150000, 200000, 250000, 300000]; // 月の利益（実売見込み）
 const FINAL_DAILY_GOAL = 10000;
 const GOAL_STAGE_KEY = "amacari_goal_stage";
@@ -2839,7 +2841,7 @@ function dashHeroHtml(m) {
         ${m.monthDays ? `<span>このペースで月末 約${dashCompact(forecast)}円${forecast >= m.stage.monthly ? "（段クリア）" : ""}</span>` : ""}
         ${delta != null ? `<span class="${delta >= 0 ? "dash-up" : "dash-down"}">${delta >= 0 ? "▲" : "▼"} 先月比 ${delta >= 0 ? "+" : "−"}${dashYen(Math.abs(delta))}/日</span>` : ""}
       </div>
-      <p class="dash-sub">${range}。利益はすべて実売見込み（売上管理シートの想定利益×${REAL_PROFIT_FACTOR}。実際の売れ方は想定の約7割だったため）。どこかの月で今の段に届いたら次の段に上がります。最終目標は1日 ${dashYen(FINAL_DAILY_GOAL)}。</p>
+      <p class="dash-sub">${range}。利益はすべて実売見込み（売上管理シートの想定利益×${REAL_PROFIT_FACTOR}。Amazonの入金明細と突き合わせると、返金・送料込みで想定の約6割だったため）。どこかの月で今の段に届いたら次の段に上がります。最終目標は1日 ${dashYen(FINAL_DAILY_GOAL)}。</p>
     </section>`;
 }
 
