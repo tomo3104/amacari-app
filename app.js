@@ -1051,6 +1051,9 @@ function buyVerdict(card, profit, amazonPrice) {
   // 売れる目安は販売数の行に大きく出ているので、ここでは見送りの理由になる時だけ書く
   const dTxt = "";
   if (p < VERDICT_MIN_PROFIT) return { cls: "v-ng", label: "× 見送り", why: `${pTxt}（${VERDICT_MIN_PROFIT}円未満）` };
+  // 2026-12-06：Amazon本体がカートを取っている／カートが無い商品はプランと同じく買い判定にしない
+  if (q && q.buybox === "なし") return { cls: "v-maybe", label: "△ カートなし", why: `出しても売れにくい・${pTxt}${mTxt}` };
+  if (planAmazonBlocks(q)) return { cls: "v-maybe", label: "△ 本体がカート", why: `本体にカートを取られやすい・${pTxt}${mTxt}` };
   if (days == null) return { cls: "v-maybe", label: "△ 売れる目安なし", why: `${pTxt}${mTxt}・販売数を見て判断` };
   if (days > VERDICT_OK_DAYS) return { cls: "v-ng", label: "× 見送り", why: `目安${days}日（${VERDICT_OK_DAYS}日超は赤字15%）・${pTxt}` };
   if (days <= VERDICT_BUY_DAYS && p >= VERDICT_BUY_PROFIT && margin != null && margin >= VERDICT_BUY_MARGIN) {
