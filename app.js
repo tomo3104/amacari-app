@@ -1002,13 +1002,10 @@ function buildCardEl(card) {
       </div>
       <div class="card-grid">
         <div><span>Amazon価格</span><span class="price-val" data-price="${card.amazon_price}">${formatYen(card.amazon_price)}</span><button class="recheck-price-btn no-swipe" data-row="${card.row}" data-asin="${escapeAttr(card.asin)}" data-model="${escapeAttr(card.model)}" aria-label="価格を再調査">🔄</button></div>
-        <div><span>交渉金額（1割）</span>${formatYen(nego10.negotiatedPrice)}</div>
-        <div><span>損益分岐点</span>${formatYen(card.pmax)}</div>
-        <div><span>交渉利益（1割）</span>${formatYen(nego10.profit)}</div>
         <div><span>価格</span>${formatYen(card.mercari_price)}</div>
-        <div><span>交渉金額（2割）</span>${formatYen(nego20.negotiatedPrice)}</div>
+        <div><span>損益分岐点</span>${formatYen(card.pmax)}</div>
         <div><span>利益額</span>${formatYen(actualProfit)}</div>
-        <div><span>交渉利益（2割）</span>${formatYen(nego20.profit)}</div>
+        <div class="card-grid-wide card-nego"><span>交渉</span>1割 ${formatYen(nego10.negotiatedPrice)}→利益${formatYen(nego10.profit)} ／ 2割 ${formatYen(nego20.negotiatedPrice)}→利益${formatYen(nego20.profit)}</div>
       </div>
       <div class="card-links">
         <a class="link-btn ${marketplaceInfo(card.mercari_url).cls}" href="${escapeAttr(card.mercari_url)}">${marketplaceInfo(card.mercari_url).label}</a>

@@ -379,6 +379,8 @@ body {
   position: relative;
 }
 
+
+
 .keepa-graph {
   width: 100%;
   min-height: 140px;
@@ -1135,3 +1137,21 @@ body {
 .card-grid .nego-ok { color: var(--navy); font-weight: 700; }
 .recheck-price-btn { background: none; border: none; color: #bbb; font-size: 12px; cursor: pointer; padding: 0 2px; vertical-align: middle; }
 .recheck-price-btn:disabled { opacity: 0.4; cursor: default; }
+
+/* 2026-12-06：カードを1画面に収める（ユーザー：情報が増えてスクロールが必要になってきた）。
+   写真は6列（タップで拡大）、交渉額の補足は下の表と重複するので箱から外す、表とリンクを詰める */
+.card-thumb-grid { grid-template-columns: repeat(6, 1fr); padding: 4px; gap: 2px; }
+.thumb-tile:only-child { height: 140px; }
+.card-thumb { height: 150px; }
+.card-body { padding: 8px 12px; }
+.card-name { font-size: 15px; margin-bottom: 2px; }
+.card-sub { font-size: 12px; margin-bottom: 6px; }
+.past-judgment-badge { padding: 4px 8px; margin-bottom: 6px; }
+.card-highlight { margin-bottom: 6px; gap: 6px; }
+.highlight-box { padding: 5px 4px; }
+.highlight-box .value-target { display: none; }
+.card-grid { gap: 3px 12px; margin-bottom: 8px; }
+.card-nego { font-size: 12px; }
+.card-links { grid-template-columns: repeat(4, 1fr); gap: 4px; }
+.card-links .link-btn { padding: 6px 2px; font-size: 10.5px; }
+.buy-verdict { margin: 2px 0 6px; padding: 5px 10px; }
