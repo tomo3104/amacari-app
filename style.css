@@ -1091,6 +1091,15 @@ body {
 .plan-keep-stale { margin: 8px 0 0; font-size: 12px; color: #6b6a66; }
 .plan-keep-goto { margin-left: 6px; padding: 4px 8px; border-radius: 8px; border: 1px solid #c7d2e3; background: #fff; font-size: 12px; font-weight: 700; color: var(--navy); cursor: pointer; }
 
+/* 2026-12-05：仕入候補の期限（24時間で赤・72時間で自動見送り）と交渉NGの2択 */
+.keep-due { outline: 2px solid #dc2626; outline-offset: -2px; background: #fef2f2 !important; }
+.keep-due-label { margin: 0 0 4px; font-size: 12px; font-weight: 700; color: #dc2626; }
+.keep-nego { margin-top: 8px; padding: 8px; border-radius: 8px; background: #fff7ed; border: 1px solid #fdba74; font-size: 12.5px; color: var(--navy); line-height: 1.5; }
+.keep-nego-sub { margin-top: 2px; font-size: 11.5px; color: #6b6a66; }
+.keep-nego-actions { display: flex; gap: 8px; margin-top: 6px; }
+.keep-nego-actions button { flex: 1; padding: 8px 10px; border-radius: 8px; font-size: 13px; font-weight: 700; border: 1px solid #c7d2e3; background: #fff; color: var(--navy); cursor: pointer; }
+.keep-nego-actions button:first-child { background: #2563eb; border-color: #2563eb; color: #fff; }
+
 /* Amazon価格インライン編集 */
 .card-grid .price-val { color: var(--navy); }
 .card-grid .nego-needed { color: var(--orange); font-weight: 700; }

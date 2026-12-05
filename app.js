@@ -276,9 +276,11 @@ async function loadArchive() {
   els.archiveList.innerHTML = "";
   try {
     const data = await gasFetch("archive");
-    state.archiveLastItems = data.items || [];  // 並び替えの切り替えで読み直さないため
+    // 2026-12-05：72時間たった仕入候補は自動で見送り（売上管理シートとの照合はGAS側で先に済んでいる）
+    const items = expireStaleKeeps(data.items || []);
+    state.archiveLastItems = items;  // 並び替えの切り替えで読み直さないため
     updatePlanTabBadge();
-    renderArchive(data.items || [], data.autoMatched || []);
+    renderArchive(items, data.autoMatched || []);
     if ((data.autoMatched || []).length) refreshPendingPurchaseBadge();
   } catch (e) {
     els.archiveEmpty.textContent = "読み込みに失敗しました。";
@@ -2190,6 +2192,69 @@ function archiveKey(item) { return item.key || `hits:${item.row}`; }
 function archiveSortMode() { return els.archiveSortSelect ? els.archiveSortSelect.value : "profit"; }
 // 仕入候補にした時刻（GASのadded_at。古い応答では検知時刻）
 function archiveAddedAt(item) { return item.added_at || item.date || ""; }
+
+// 2026-12-05：仕入候補（キープ）の期限。ユーザー：値下げ交渉が通らなかったもの・とりあえずキープしたものは
+//   気が進まず放置しがち。11/23〜12/3に仕入候補にして買えた33件は、24時間以内が28件・72時間以内が32件。
+//   → 24時間で赤く上に出して決めてもらい、72時間たったら自動で見送り（却下「期限切れ（自動）」）。
+const KEEP_DUE_HOURS = 24;
+const KEEP_EXPIRE_HOURS = 72;
+const KEEP_EXPIRE_REASON = "期限切れ（自動）";
+// 交渉が通らずに見送ったもの。値下げされたら再表示する（Code.gs PRICE_SENSITIVE_REASONS_・server.py _JUDGED_PRICE_SENSITIVE）
+const NEGO_FAIL_REASON = "交渉不成立";
+function keepAgeHours(item) {
+  const m = String(archiveAddedAt(item)).match(/^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{1,2}):(\d{2}))?/);
+  if (!m) return null;
+  const t = new Date(+m[1], +m[2] - 1, +m[3], +(m[4] || 0), +(m[5] || 0));
+  return (Date.now() - t.getTime()) / 36e5;
+}
+function keepIsDue(item) {
+  const h = keepAgeHours(item);
+  return item.judgment === "仕入れ対象" && h != null && h >= KEEP_DUE_HOURS;
+}
+function keepDueLabel(item) {
+  const h = keepAgeHours(item);
+  if (h == null || h < KEEP_DUE_HOURS) return "";
+  const left = Math.max(1, Math.ceil(KEEP_EXPIRE_HOURS - h));
+  return `⏰ 買う／見送るを決めてください（あと${left}時間で自動見送り）`;
+}
+// 72時間を過ぎた仕入候補を見送りにする。画面からはすぐ外し、書き込みは裏で1件ずつ。
+// 失敗した分は次に読み込んだときにまた対象になる。
+let keepExpireRunning = false;
+function expireStaleKeeps(items) {
+  const isStale = i => i.judgment === "仕入れ対象" && (keepAgeHours(i) ?? 0) > KEEP_EXPIRE_HOURS;
+  const stale = items.filter(isStale);
+  if (!stale.length) return items;
+  if (!keepExpireRunning) {
+    keepExpireRunning = true;
+    (async () => {
+      let n = 0;
+      for (const it of stale) {
+        try {
+          await gasPost(archiveJudgeAction(it), { row: it.row, judgment: "却下", reason: KEEP_EXPIRE_REASON, noLog: true });
+          n++;
+        } catch (e) { /* 次回の読み込みで再挑戦 */ }
+      }
+      keepExpireRunning = false;
+      if (n) {
+        showToast(`仕入候補にして${KEEP_EXPIRE_HOURS}時間たった ${n}件を見送りにしました`);
+        refreshPendingPurchaseBadge();
+      }
+    })();
+  }
+  return items.filter(i => !isStale(i));
+}
+// 交渉NG：交渉しないこの値段のままでの数字を出し、買う／見送るの2択にする
+function negoPanelHtml(item, buyAttr, skipAttr) {
+  return `
+    <div class="keep-nego">
+      <div>交渉なし・この値段（${formatYen(item.mercari_price)}）のままでも：<b>差益 ${formatYen(item.diff)}</b> ／ 実利益率 ${formatPercent(item.real_margin)} ／ ROI ${formatPercent(item.roi)}</div>
+      <div class="keep-nego-sub">出品ページで今の値段を確かめてから決めてください。見送ると、値下げされたときにまたカードに出ます。</div>
+      <div class="keep-nego-actions">
+        <button ${buyAttr}>この値段で買う</button>
+        <button ${skipAttr}>見送る</button>
+      </div>
+    </div>`;
+}
 // "2026-11-23 18:52" → "11/23 18:52"
 function shortDateTime(s) {
   const m = String(s || "").match(/^\d{4}-(\d{2})-(\d{2})(?: (\d{2}):(\d{2}))?/);
@@ -2210,9 +2275,10 @@ function archiveItemHtml(item) {
   // 2026-11-23：フリマ・発掘の仕入候補も出すようになったので、どのタブの候補か分かるようにする
   const kindLabel = item.kind === "furima" ? "フリマ" : item.kind === "desc" ? "発掘" : "";
   return `
-    <li class="archive-item${purchased ? " is-purchased" : ""}" data-key="${escapeAttr(archiveKey(item))}">
+    <li class="archive-item${purchased ? " is-purchased" : ""}${!purchased && keepIsDue(item) ? " keep-due" : ""}" data-key="${escapeAttr(archiveKey(item))}">
       ${item.image_url ? `<img class="archive-thumb" src="${escapeAttr(item.image_url)}" alt="">` : `<div class="archive-thumb"></div>`}
       <div class="archive-info">
+        ${!purchased && keepIsDue(item) ? `<p class="keep-due-label">${keepDueLabel(item)}</p>` : ""}
         <p class="name">${kindLabel ? `<span class="archive-kind">${kindLabel}</span> ` : ""}${escapeHtml(item.name)}</p>
         <p class="archive-money">
           <span class="archive-price">${formatYen(item.mercari_price)}</span>
@@ -2231,6 +2297,7 @@ function archiveItemHtml(item) {
         ${purchased
           ? `<button class="done" disabled>購入済み</button>`
           : `<button data-action="purchased">購入済みにする</button>
+             <button data-action="nego-ng">交渉NG</button>
              <button data-action="purchased-norecord">購入済み（シート記入済み）</button>
              <button data-action="not-purchased">結局買わなかった</button>
              <button data-action="reject-archive">却下に戻す</button>`}
@@ -2267,12 +2334,15 @@ function renderArchive(items, autoMatched = []) {
     const added = g.reduce((s, i) => (archiveAddedAt(i) > s ? archiveAddedAt(i) : s), "");
     return { items: g, best, newest, added, age: archiveAgeDays(newest) };
   });
+  list.forEach(g => { g.due = g.items.some(keepIsDue); });
   if (byAdded) {
     // 追加順：仕入候補にした時刻が新しいものを上に（同じ商品はまとめたまま、その中の一番新しい時刻で並べる）
     list.sort((a, b) => (a.added < b.added ? 1 : a.added > b.added ? -1 : 0));
   } else {
     // 差益が大きいものを上に。ただし8日以上前のもの（売れている可能性が高い）は下へ
+    // 2026-12-05：24時間たって決めてほしいもの（⏰）は一番上へ
     list.sort((a, b) => {
+      if (a.due !== b.due) return a.due ? -1 : 1;
       const ao = a.age != null && a.age >= 8, bo = b.age != null && b.age >= 8;
       if (ao !== bo) return ao ? 1 : -1;
       if (b.best !== a.best) return b.best - a.best;
@@ -2349,6 +2419,15 @@ els.archiveList.addEventListener("click", async e => {
     openPurchaseModal(item, "archive", "archive");
     return;
   }
+  if (action === "nego-ng") {
+    // 2026-12-05：交渉が通らなかったとき、この値段のままでの数字を出して買う／見送るの2択にする
+    const info = li.querySelector(".archive-info");
+    if (!info.querySelector(".keep-nego")) {
+      info.insertAdjacentHTML("beforeend", negoPanelHtml(item, 'data-action="purchased"', 'data-action="nego-skip"'));
+    }
+    btn.disabled = true;
+    return;
+  }
   const original = btn.textContent;
   btn.disabled = true;
   btn.textContent = "更新中…";
@@ -2367,6 +2446,8 @@ els.archiveList.addEventListener("click", async e => {
       await gasPost(archiveJudgeAction(item), { row, judgment: "却下", reason: "未購入", noLog: true });
     } else if (action === "reject-archive") {
       await gasPost(archiveJudgeAction(item), { row, judgment: "却下", reason: "キャンセル", noLog: true });
+    } else if (action === "nego-skip") {
+      await gasPost(archiveJudgeAction(item), { row, judgment: "却下", reason: NEGO_FAIL_REASON, noLog: true });
     }
     refreshPendingPurchaseBadge();
     // 2026-09-02修正：判定ごとに一覧全体をloadArchive()で読み直していたため、
@@ -3104,8 +3185,9 @@ let planKeepRequested = false;
 function planKeepItems() {
   const items = (state.archiveLastItems || []).filter(i => i.judgment === "仕入れ対象");
   const withAge = items.map(i => ({ item: i, age: archiveAgeDays(archiveAddedAt(i)) }));
+  // 2026-12-05：24時間たって決めてほしいもの（⏰）を先に
   const fresh = withAge.filter(x => x.age == null || x.age <= PLAN_KEEP_DAYS)
-    .sort((a, b) => (Number(b.item.diff) || 0) - (Number(a.item.diff) || 0));
+    .sort((a, b) => (keepIsDue(b.item) - keepIsDue(a.item)) || ((Number(b.item.diff) || 0) - (Number(a.item.diff) || 0)));
   const old = withAge.filter(x => x.age != null && x.age > PLAN_KEEP_DAYS);
   return { fresh, old };
 }
@@ -3119,7 +3201,7 @@ function loadPlanKeep() {
   if (planKeepRequested) return;
   planKeepRequested = true;
   gasFetch("archive").then(data => {
-    state.archiveLastItems = data.items || [];
+    state.archiveLastItems = expireStaleKeeps(data.items || []);
     updatePlanTabBadge();
     if (dashData) renderPlan();
   }).catch(() => { planKeepRequested = false; });
@@ -3136,9 +3218,10 @@ function planKeepHtml() {
     const name = String(item.name || "").replace(/\[[^\]]*\]/g, "").trim();
     const info = marketplaceInfo(item.mercari_url);
     return `
-      <li class="plan-keep-item" data-key="${escapeAttr(archiveKey(item))}">
+      <li class="plan-keep-item${keepIsDue(item) ? " keep-due" : ""}" data-key="${escapeAttr(archiveKey(item))}">
         ${item.image_url ? `<img class="plan-keep-thumb" src="${escapeAttr(item.image_url)}" alt="">` : `<div class="plan-keep-thumb"></div>`}
         <div class="plan-keep-info">
+          ${keepIsDue(item) ? `<div class="keep-due-label">${keepDueLabel(item)}</div>` : ""}
           <div class="plan-keep-name">${escapeHtml(name.length > 40 ? name.slice(0, 40) + "…" : name)}</div>
           <div class="dash-plan-figs">
             <span>差益 <b>${formatYen(item.diff)}</b></span>
@@ -3148,6 +3231,7 @@ function planKeepHtml() {
           <div class="plan-keep-actions">
             <a class="${info.cls}" href="${escapeAttr(item.mercari_url)}">${info.label}で見る</a>
             <button data-keep-action="buy">仕入確定</button>
+            <button data-keep-action="nego">交渉NG</button>
             <button data-keep-action="skip">見送る</button>
           </div>
         </div>
@@ -3156,7 +3240,7 @@ function planKeepHtml() {
   return `
     <section class="dash-card plan-keep">
       <h3 class="plan-keep-title">📌 キープ中 ${fresh.length}件</h3>
-      ${fresh.length ? `<p class="dash-sub">仕入候補にしたまま買っていない商品（${PLAN_KEEP_DAYS}日以内）。全部買えば 実売見込み <b>+${dashYen(realProfit(total))}</b>（「今日あと○円」には入れていません）。売れていないか確かめてから決めてください。</p>
+      ${fresh.length ? `<p class="dash-sub">仕入候補にしたまま買っていない商品（${KEEP_EXPIRE_HOURS}時間たつと自動で見送り）。全部買えば 実売見込み <b>+${dashYen(realProfit(total))}</b>（「今日あと○円」には入れていません）。売れていないか確かめてから決めてください。</p>
       <ul class="plan-keep-list">${rows}</ul>` : ""}
       ${old.length ? `<p class="plan-keep-stale">${PLAN_KEEP_DAYS}日より前のキープが <b>${old.length}件</b> 残っています（売り切れている可能性が高い）。<button class="plan-keep-goto">仕入候補タブで整理する</button></p>` : ""}
     </section>`;
@@ -3369,10 +3453,20 @@ document.getElementById("plan-body").addEventListener("click", async e => {
       openPurchaseModal(item, "archive", "archive");
       return;
     }
-    if (!confirm("このキープを見送ります（却下：未購入）。よろしいですか？")) return;
+    if (keepBtn.dataset.keepAction === "nego") {
+      // 2026-12-05：交渉が通らなかった → この値段のままでの数字を出して2択に
+      const info = li.querySelector(".plan-keep-info");
+      if (!info.querySelector(".keep-nego")) {
+        info.insertAdjacentHTML("beforeend", negoPanelHtml(item, 'data-keep-action="buy"', 'data-keep-action="nego-skip"'));
+      }
+      keepBtn.disabled = true;
+      return;
+    }
+    const negoSkip = keepBtn.dataset.keepAction === "nego-skip";
+    if (!negoSkip && !confirm("このキープを見送ります（却下：未購入）。よろしいですか？")) return;
     keepBtn.disabled = true;
     try {
-      await gasPost(archiveJudgeAction(item), { row: item.row, judgment: "却下", reason: "未購入", noLog: true });
+      await gasPost(archiveJudgeAction(item), { row: item.row, judgment: "却下", reason: negoSkip ? NEGO_FAIL_REASON : "未購入", noLog: true });
       dropArchiveItem(archiveKey(item));
       refreshPendingPurchaseBadge();
       updatePlanTabBadge();
