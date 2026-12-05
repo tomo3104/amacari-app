@@ -987,6 +987,7 @@ function buildCardEl(card) {
         ／ 検知：${escapeHtml(formatHitTime(card.date))}
         ／ ランク：${formatRank(card.rank)}
       </p>
+      ${buyVerdictHtml(card, actualProfit, amazonPriceNum)}
       ${formatQsLine(card)}
       <div class="card-highlight">
         <div class="highlight-box highlight-margin">
@@ -1018,16 +1019,51 @@ function buildCardEl(card) {
         <button class="link-btn link-check-restriction no-swipe" data-asin="${escapeAttr(card.asin)}">出品制限確認</button>
         <button class="link-btn link-report-model no-swipe" data-model="${escapeAttr(card.model)}" data-asin="${escapeAttr(card.asin)}" data-name="${escapeAttr(card.name)}" data-url="${escapeAttr(card.mercari_url)}">🚩型番通報</button>
       </div>
-      <div class="card-keepa">
-        <p class="keepa-label">Keepa（90日）</p>
+      <details class="card-keepa">
+        <summary class="keepa-summary no-swipe">📈 Keepa（90日）を開く</summary>
         <div class="keepa-graph-wrap">
-          <img class="keepa-graph" src="${'https://graph.keepa.com/pricehistory.png?asin='+encodeURIComponent(card.asin)+'&domain=5&amazon=1&new=1&used=1&salesrank=1&range=90&width=800&cAmazon=f5a623&cNew=4fc3f7&cUsed=aaaaaa&cSales=8e44ad&cFont=1b2733&cBackground=ffffff'}" alt="Keepaグラフ" loading="lazy">
+          <img class="keepa-graph" data-src="${'https://graph.keepa.com/pricehistory.png?asin='+encodeURIComponent(card.asin)+'&domain=5&amazon=1&new=1&used=1&salesrank=1&range=90&width=800&cAmazon=f5a623&cNew=4fc3f7&cUsed=aaaaaa&cSales=8e44ad&cFont=1b2733&cBackground=ffffff'}" alt="Keepaグラフ">
           <button class="keepa-reload-btn" aria-label="グラフ再読込" title="グラフ再読込">🔄</button>
         </div>
-      </div>
+      </details>
     </div>
   `;
   return el;
+}
+
+// 2026-12-06：買う／見送るの目安バッジ（ユーザー：脳死でも買える分かりやすい基準がほしい）。
+// 根拠：Amazonの入金明細と突き合わせた売れた542個（実際に売れるまでの日数・想定利益・利益率）。
+//   ◎ 売れる目安30日以内・利益1,000円以上・実利益率25%以上 → 実利益 平均約1,800円・赤字1%
+//   ○ 売れる目安45日以内・利益1,500円以上               → 平均約1,900円・赤字3%
+//   × 売れる目安46日超（平均約1,400円・赤字15%）／利益700円未満
+//   △ それ以外（30日以内でも利益1,000円未満は平均約580円）
+// 利益はカート価格で計算した差益の方が小さければそちら（カートが正義）。売れる目安はQS販売数からの予測で、実際の日数とずれることがある。
+const VERDICT_BUY_DAYS = 30, VERDICT_BUY_PROFIT = 1000, VERDICT_BUY_MARGIN = 25;
+const VERDICT_OK_DAYS = 45, VERDICT_OK_PROFIT = 1500;
+const VERDICT_MIN_PROFIT = 700;
+function buyVerdict(card, profit, amazonPrice) {
+  const cp = cartProfit(card);
+  const p = (cp != null && cp < profit) ? cp : profit;
+  if (p == null || !Number.isFinite(p)) return null;
+  const margin = amazonPrice ? p / amazonPrice * 100 : null;
+  const q = card.qs;
+  const days = (q && q.days !== null && q.days !== undefined) ? Number(q.days) : null;
+  const pTxt = `利益${formatYen(p)}${cp != null && cp < profit ? "（カート価格）" : ""}`;
+  const mTxt = margin != null ? `・率${Math.round(margin)}%` : "";
+  const dTxt = days != null ? `目安${days}日・` : "";
+  if (p < VERDICT_MIN_PROFIT) return { cls: "v-ng", label: "× 見送り", why: `${dTxt}${pTxt}（${VERDICT_MIN_PROFIT}円未満）` };
+  if (days == null) return { cls: "v-maybe", label: "△ 売れる目安なし", why: `${pTxt}${mTxt}・販売数を見て判断` };
+  if (days > VERDICT_OK_DAYS) return { cls: "v-ng", label: "× 見送り", why: `目安${days}日（${VERDICT_OK_DAYS}日超は赤字15%）・${pTxt}` };
+  if (days <= VERDICT_BUY_DAYS && p >= VERDICT_BUY_PROFIT && margin != null && margin >= VERDICT_BUY_MARGIN) {
+    return { cls: "v-buy", label: "◎ 即買い", why: `${dTxt}${pTxt}${mTxt}` };
+  }
+  if (p >= VERDICT_OK_PROFIT) return { cls: "v-ok", label: "○ 買い", why: `${dTxt}${pTxt}${mTxt}` };
+  return { cls: "v-maybe", label: "△ 迷ったら見送り", why: `${dTxt}${pTxt}${mTxt}` };
+}
+function buyVerdictHtml(card, profit, amazonPrice) {
+  const v = buyVerdict(card, profit, amazonPrice);
+  if (!v) return "";
+  return `<div class="buy-verdict ${v.cls}"><b>${v.label}</b><span>${escapeHtml(v.why)}</span></div>`;
 }
 
 // 2026-11-29：仕入れ掛け率（仕入れ値 ÷ Amazon価格）。ユーザーの「利益不足」の却下は
@@ -1273,6 +1309,15 @@ els.furimaStack.addEventListener("click", async e => {
     btn.textContent = originalLabel;
   }
 });
+
+// 2026-12-06：Keepaグラフは普段見ないのでたたんでおき（1画面に収めるため）、開いた時だけ読み込む
+document.addEventListener("click", e => {
+  const sum = e.target.closest(".keepa-summary");
+  if (!sum) return;
+  e.stopPropagation();
+  const img = sum.parentElement.querySelector(".keepa-graph");
+  if (img && !img.getAttribute("src") && img.dataset.src) img.src = img.dataset.src;
+}, true);
 
 // ---------- Keepaグラフ再読込 ----------
 
