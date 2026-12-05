@@ -2670,7 +2670,8 @@ function formatRank(v) {
 // card.dateは"yyyy-MM-dd HH:mm"形式（Code.gs側で'Asia/Tokyo'指定でフォーマット済み）。
 // RTタブは検知から即座に判定するため、何時何分にヒットしたかが判断材料になる。
 function formatHitTime(dateStr) {
-  const m = String(dateStr || "").match(/^(\d{4})-(\d{2})-(\d{2}) (\d{2}:\d{2})$/);
+  // 2026-12-06：秒付き（"2026-12-05 22:35:30"）も月/日 時:分に（カードを1画面に収めるため）
+  const m = String(dateStr || "").match(/^(\d{4})-(\d{2})-(\d{2})[ T](\d{1,2}:\d{2})(?::\d{2})?/);
   if (!m) return dateStr || "−";
   return `${parseInt(m[2], 10)}/${parseInt(m[3], 10)} ${m[4]}`;
 }
