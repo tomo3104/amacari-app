@@ -1965,9 +1965,32 @@ function closeReasonModal() {
   els.modal.classList.add("hidden");
 }
 
+// 2026-12-06：iPhoneで理由ボタンが2回押さないと反応しないことが多い（ユーザー指摘）。理由の画面は中でスクロールする枠で、
+//   iOSはその枠の最初のタップを「スクロールを止める」操作として飲み込み、clickが出ないことがある。
+//   → 指を離した瞬間（touchend）に直接判定する。動かした距離が小さい時だけ（スクロールは押した扱いにしない）。
+//   touchendでpreventDefaultして、閉じた後に下のカードへclickが抜けないようにする。マウスは従来どおりclick。
+let reasonTouch = null;
+els.reasonGrid.addEventListener("touchstart", e => {
+  const t = e.touches[0];
+  reasonTouch = { btn: e.target.closest(".reason-btn"), x: t.clientX, y: t.clientY };
+}, { passive: true });
+els.reasonGrid.addEventListener("touchend", e => {
+  const s = reasonTouch;
+  reasonTouch = null;
+  if (!s || !s.btn) return;
+  const t = e.changedTouches[0];
+  if (Math.abs(t.clientX - s.x) > 10 || Math.abs(t.clientY - s.y) > 10) return; // スクロールだった
+  if (e.target.closest(".reason-btn") !== s.btn) return;
+  e.preventDefault();
+  handleReasonButton(s.btn);
+}, { passive: false });
 els.reasonGrid.addEventListener("click", e => {
   const btn = e.target.closest(".reason-btn");
   if (!btn) return;
+  handleReasonButton(btn);
+});
+
+function handleReasonButton(btn) {
   if (btn.id === "reason-other-btn") {
     // 2026-11-26：理由ボタンを隠して入力欄だけにする（iPhoneでキーボードに隠れてスクロールが必要だったため）
     els.modal.classList.add("is-other");
@@ -2004,7 +2027,7 @@ els.reasonGrid.addEventListener("click", e => {
       });
     }
   }
-});
+}
 
 els.otherSubmit.addEventListener("click", () => {
   const card = state.pendingReject;

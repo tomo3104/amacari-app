@@ -1155,3 +1155,5 @@ body {
 .card-links { grid-template-columns: repeat(4, 1fr); gap: 4px; }
 .card-links .link-btn { padding: 6px 2px; font-size: 10.5px; }
 .buy-verdict { margin: 2px 0 6px; padding: 5px 10px; }
+/* 2026-12-06：モーダルのボタンはダブルタップ拡大の判定を待たない（iPhoneでの反応の悪さ対策） */
+.modal-card button { touch-action: manipulation; }
