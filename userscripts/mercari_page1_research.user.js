@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         メルカリ リアルタイムリサーチ
 // @namespace    http://tampermonkey.net/
-// @version      3.37
-// @description  リアルタイムリサーチ：メーカー101社内蔵・fetch+XHRインターセプト・オークション観測ログ追加・manufacturersシートとの差分9件（新規メーカー4件＋新設カテゴリ5件）を追加・新規開拓5社（ムサシ・ボンマック・ピクセラ・レコルト・CFD販売）を追加・他スクリプトと共有の左下ボタンスタックに統合しUIの乱立を解消・2026-09-07：STATIC_MAKERS(手動追記が必要なため実測でmanufacturersシート286件に対し159件まで乖離)を、サーバーの/get-manufacturersからの動的取得に変更（サーバー未起動時は従来の内蔵リストにフォールバック）・2026-09-13：ページ読み込みのたびに無条件でメーカーリストを先読みしていたのをやめ、実際にRTを開始する時だけ取得するよう変更（発掘リサーチ等の高速なページ遷移中に無関係な接続エラーが大量発生していた問題への対応）・2026-10-02：①1メーカーあたり最大3ページまで遡って取得するよう変更（ページ1のみでは自動リサーチが拾う売れ残り2ページ目以降をRTが構造的に取りこぼしていたため）②maker名をサーバーに送っていなかったため、実験緩和ルール対象のエレコム・サンワサプライ・アイ・オー・データがRTだけ常に厳しい通常ルールで判定されていたバグを修正③動的取得成功時にSTATIC_MAKERS同梱のカテゴリ横断検索（約50件）が丸ごと脱落していた問題を修正し、動的取得の成否に関わらず常時合流するよう分離・2026-10-20：buildBodyFromUrl()がbrandId/categoryIdしか巡回先URLから反映しておらず、item_condition_id（新品指定）・status・価格帯・keyword等は最初にテンプレートを取得した時の値のまま全メーカー・全カテゴリで使われ続けていたバグを修正（実機で設定上のコンディションが新品以外の商品が多数ヒットに含まれる実害を確認）・2026-11-13：8サイクルに1回、全メーカーを売り切れ(status=sold_out)で取得し/collect-itemsへ送る型番収集サイクルを追加（RTは常時回っていて忘れられないため、別途起動が必要だったクローラーコレクトを相乗りさせる狙い。頻度はCOLLECT_EVERY_N_CYCLESで調整可能）・2026-11-20：対象を「メーカー巡回（従来のRT）」と「リアルタイムリピート（RR：仕入れ実績のある型番だけを型番キーワードで検索）」から切り替えられるようにした（実験）・2026-11-26：v3.35 混合モード（RR3周→RT1周）を追加。v3.36 「個人出品のみ」がAPIに渡っておらずRRにメルカリShopsが混ざっていたバグを修正（IDがm＋数字以外を除外）・2026-12-06：v3.37 型番収集（売り切れ）サイクルを停止（COLLECT_ENABLED=false）。新型番から仕入れ0のため、その時間をRTに回す
+// @version      3.38
+// @description  リアルタイムリサーチ：メーカー101社内蔵・fetch+XHRインターセプト・オークション観測ログ追加・manufacturersシートとの差分9件（新規メーカー4件＋新設カテゴリ5件）を追加・新規開拓5社（ムサシ・ボンマック・ピクセラ・レコルト・CFD販売）を追加・他スクリプトと共有の左下ボタンスタックに統合しUIの乱立を解消・2026-09-07：STATIC_MAKERS(手動追記が必要なため実測でmanufacturersシート286件に対し159件まで乖離)を、サーバーの/get-manufacturersからの動的取得に変更（サーバー未起動時は従来の内蔵リストにフォールバック）・2026-09-13：ページ読み込みのたびに無条件でメーカーリストを先読みしていたのをやめ、実際にRTを開始する時だけ取得するよう変更（発掘リサーチ等の高速なページ遷移中に無関係な接続エラーが大量発生していた問題への対応）・2026-10-02：①1メーカーあたり最大3ページまで遡って取得するよう変更（ページ1のみでは自動リサーチが拾う売れ残り2ページ目以降をRTが構造的に取りこぼしていたため）②maker名をサーバーに送っていなかったため、実験緩和ルール対象のエレコム・サンワサプライ・アイ・オー・データがRTだけ常に厳しい通常ルールで判定されていたバグを修正③動的取得成功時にSTATIC_MAKERS同梱のカテゴリ横断検索（約50件）が丸ごと脱落していた問題を修正し、動的取得の成否に関わらず常時合流するよう分離・2026-10-20：buildBodyFromUrl()がbrandId/categoryIdしか巡回先URLから反映しておらず、item_condition_id（新品指定）・status・価格帯・keyword等は最初にテンプレートを取得した時の値のまま全メーカー・全カテゴリで使われ続けていたバグを修正（実機で設定上のコンディションが新品以外の商品が多数ヒットに含まれる実害を確認）・2026-11-13：8サイクルに1回、全メーカーを売り切れ(status=sold_out)で取得し/collect-itemsへ送る型番収集サイクルを追加（RTは常時回っていて忘れられないため、別途起動が必要だったクローラーコレクトを相乗りさせる狙い。頻度はCOLLECT_EVERY_N_CYCLESで調整可能）・2026-11-20：対象を「メーカー巡回（従来のRT）」と「リアルタイムリピート（RR：仕入れ実績のある型番だけを型番キーワードで検索）」から切り替えられるようにした（実験）・2026-11-26：v3.35 混合モード（RR3周→RT1周）を追加。v3.36 「個人出品のみ」がAPIに渡っておらずRRにメルカリShopsが混ざっていたバグを修正（IDがm＋数字以外を除外）・2026-12-06：v3.37 型番収集（売り切れ）サイクルを停止（COLLECT_ENABLED=false）。新型番から仕入れ0のため、その時間をRTに回す・2026-12-06：v3.38 RRの周ごとに、仕入れ実績の多いRTの巡回先（上位最大25か所・rr_list.jsonのhot_makers）を1ページずつ相乗りで見る
 // @match        https://jp.mercari.com/*
 // @grant        none
 // @run-at       document-start
@@ -63,6 +63,13 @@
     const RR_LIST_URL    = 'http://localhost:8766/get-rr-list';
     let _rrAll = null;          // /get-rr-listの結果（tier付き）
     let _activeTarget = null;   // 現在_searchUrlsを組んだ対象（途中切り替えの検知用）
+    // 2026-12-06追加（v3.38）：RTの当たりの8割は上位20か所の巡回先に集まっているが、混合モードでは
+    // RTが4周に1回（約2時間45分おき）しか来ない。RRの周ごとに、その上位の巡回先も1ページ（新着）だけ見る。
+    // 対象は rr_list.json の hot_makers（build_rr_list.py が hits・purchased の収集元から毎晩集計）のうち、
+    // RTの巡回先名と一致したもの。送信はRT扱い（[R]・source=realtime）。0 にすると止まる。
+    const RR_HOT_MAKERS_MAX = 25;
+    let _rrHotMakers = [];      // /get-rr-list の hot_makers（名前と当たり数）
+    let _rrHotEntries = [];     // RRの周に足す巡回先 {name, url, kind:'maker'}
 
 
     const STATIC_MAKERS = [
@@ -393,6 +400,7 @@
         try {
             const res = await _origFetch.call(window, RR_LIST_URL, { signal: controller.signal });
             const data = await res.json();
+            _rrHotMakers = Array.isArray(data.hot_makers) ? data.hot_makers.filter(m => m && m.name) : [];
             return (data.models || []).filter(m => m && m.model);
         } catch (e) {
             return null;
@@ -414,7 +422,24 @@
             }
             ls.set(P1_RR_OFFSET, String((offset + RR_TIER2_SLICE) % tier2.length));
         }
-        return tier1.concat(slice).map(m => ({ name: m.model, url: buildRrUrl(m.model) }));
+        return _rrHotEntries.concat(tier1.concat(slice).map(m => ({ name: m.model, url: buildRrUrl(m.model) })));
+    }
+
+    // hot_makers をRTの巡回先（manufacturersシート＋カテゴリ横断）と名前で突き合わせる
+    async function buildRrHotEntries() {
+        if (RR_HOT_MAKERS_MAX <= 0 || _rrHotMakers.length === 0) return [];
+        const dynamic = await fetchDynamicMakers();
+        const base = (dynamic && dynamic.length > 0) ? dynamic : STATIC_MAKERS;
+        const byName = {};
+        base.concat(STATIC_CATEGORIES).forEach(m => {
+            if (m && m.name && m.url && !byName[m.name]) byName[m.name] = normalizeRtUrl(m.url);
+        });
+        const out = [];
+        for (const h of _rrHotMakers) {
+            if (out.length >= RR_HOT_MAKERS_MAX) break;
+            if (byName[h.name]) out.push({ name: h.name, url: byName[h.name], kind: 'maker' });
+        }
+        return out;
     }
 
     async function loadRepeatTargets() {
@@ -425,9 +450,10 @@
             return false;
         }
         _rrAll = list;
+        try { _rrHotEntries = await buildRrHotEntries(); } catch (e) { _rrHotEntries = []; }
         _searchUrls = buildRrCycle();
         _activeTarget = 'repeat';
-        p1Log(`RR対象: 全${list.length}件 / 今回の周: ${_searchUrls.length}件`);
+        p1Log(`RR対象: 全${list.length}件 / 今回の周: ${_searchUrls.length}件（うち当たりの多い巡回先${_rrHotEntries.length}か所）`);
         return true;
     }
 
@@ -600,7 +626,8 @@
 
     // ── アイテム処理・サーバー送信 ────────────────────────────────────────────
 
-    async function processItems(items, makerName, isRepeat) {
+    // extra：{ fetch_ms（取得にかかった時間）, via（'rr_hot'＝RRの周に相乗りした巡回先） }（v3.38・サーバーの rt_source_daily 用）
+    async function processItems(items, makerName, isRepeat, extra) {
         const formatted = items
             .map(item => ({
                 name:  (isRepeat ? '[R] [RR] ' : '[R] ') + (item.name || ''),
@@ -623,9 +650,9 @@
                 method:  'POST',
                 headers: { 'Content-Type': 'application/json' },
                 // RRは型番検索なのでmakerは送らない（メーカー別の実験緩和ルールの対象外）
-                body:    JSON.stringify(isRepeat
+                body:    JSON.stringify(Object.assign(isRepeat
                     ? { items: formatted, source: 'realtime_repeat', maker: '' }
-                    : { items: formatted, source: 'realtime', maker: makerName || '' }),
+                    : { items: formatted, source: 'realtime', maker: makerName || '' }, extra || {})),
             });
             const data    = await res.json();
             const matches = data.matches || [];
@@ -885,11 +912,14 @@
                 if (ls.get(P1_MODE) !== 'search') return;
 
                 const targetUrl = isCollectCycle ? toSoldOutUrl(_searchUrls[i].url) : _searchUrls[i].url;
+                // RRの周に相乗りした巡回先（v3.38）はRT扱いで送る（ページ数はRRと同じ1ページ）
+                const entryRepeat = isRepeat && _searchUrls[i].kind !== 'maker';
                 setTitle(`${isCollectCycle ? '📦' : '🔄'} ${label} ${i + 1}/${_searchUrls.length} ${_searchUrls[i].name}`);
                 showStatus(`[${isCollectCycle ? 'C' : (isRepeat ? 'RR' : 'R')}] ${_searchUrls[i].name} ${isCollectCycle ? '収集' : '照合'}中…`, isCollectCycle ? '#e65100' : (isRepeat ? '#6a1b9a' : '#0d47a1'));
                 p1Log(`fetch cat${i}${isCollectCycle ? '(sold_out)' : ''}`);
 
                 let items = [];
+                const fetchStart = Date.now();
                 try {
                     items = await fetchCategoryPages(tpl, targetUrl, isRepeat ? RR_MAX_PAGES : MAX_PAGES);
                     _fetchErrors = 0;
@@ -913,7 +943,9 @@
                     try { found = await sendToCollectServer(items, _searchUrls[i].name); } catch (e) { p1Log(`collect error: ${e.message}`); }
                 } else {
                     reportStatus(`${_searchUrls[i].name} ${items.length}件照合中`, 'loop');
-                    try { found = await processItems(items, _searchUrls[i].name, isRepeat); } catch (e) { p1Log(`processItems error: ${e.message}`); }
+                    const extra = { fetch_ms: Date.now() - fetchStart };
+                    if (isRepeat && !entryRepeat) extra.via = 'rr_hot';
+                    try { found = await processItems(items, _searchUrls[i].name, entryRepeat, extra); } catch (e) { p1Log(`processItems error: ${e.message}`); }
                 }
 
                 const total = parseInt(ls.get(P1_FOUND) || '0', 10) + found;
