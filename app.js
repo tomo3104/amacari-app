@@ -3391,13 +3391,14 @@ function dashPlanHtml(m) {
       </div>
     </div>`;
   const keepHtml = planKeepHtml();
-  if (remaining <= 0) {
-    return `<section class="dash-card">${goalHtml}${evHtml}</section>${keepHtml}`;
-  }
+  // 2026-12-08：1日1万円に届いてもプランを出し続ける（ユーザー：達成した日にプランが消えるのは困る）。
+  //   届いた後は「もう1万円ぶん」を目安に、同じ選び方で組む。
+  const goalDone = remaining <= 0;
+  const planNeed = goalDone ? target : remaining;
   if (!state.cards.length && !(state.rtCards || []).length) {
     return `<section class="dash-card">${goalHtml}${evHtml}<p class="dash-sub">精査待ちのカードを読み込み中です。少し待って「↻ 組み直す」を押してください。</p></section>${keepHtml}`;
   }
-  const plan = buildTodayPlan(remaining);
+  const plan = buildTodayPlan(planNeed);
   lastPlan = plan;
   // 今日プランに出したカードを記録し、進み具合を数える（山に残っている＝未精査。取り消しで戻した分も未精査に戻る）
   const inPool = new Set(state.cards.concat(state.rtCards || []).map(cardKey));
@@ -3445,7 +3446,7 @@ function dashPlanHtml(m) {
         </button>
       </li>`;
   };
-  const reach = plan.sum >= remaining;
+  const reach = plan.sum >= planNeed;
   return `
     <section class="dash-card">
       ${goalHtml}
@@ -3457,7 +3458,7 @@ function dashPlanHtml(m) {
       <h3 class="plan-keep-title">📋 今日のプラン</h3>
       ${plan.picks.length ? `
         <button id="plan-start-btn" class="dash-plan-start">▶ プランの順に精査する（${plan.picks.length + plan.spare.length}枚を山の先頭へ）</button>
-        <p class="dash-plan-sum">この${plan.picks.length}枚を全部買えたら 実売見込み <b>+${dashYen(plan.sum)}</b>${reach ? (stageDone ? `（${dashYen(target)}に届く）` : "（今日の段に届く）") : `（あと${dashYen(remaining - plan.sum)}足りない）`}<br>
+        <p class="dash-plan-sum">この${plan.picks.length}枚を全部買えたら 実売見込み <b>+${dashYen(plan.sum)}</b>${goalDone ? "（目標達成後の上積み）" : reach ? (stageDone ? `（${dashYen(target)}に届く）` : "（今日の段に届く）") : `（あと${dashYen(remaining - plan.sum)}足りない）`}<br>
           仕入れ資金 ${dashYen(capital)}${avgDays != null ? `・平均 約${avgDays}日で売れる見込み` : ""}${planMixLabel(plan.picks)}</p>
         <ol class="dash-plan">${plan.picks.map(row).join("")}</ol>
         ${plan.spare.length ? `<div class="dash-plan-spare-head">精査で落ちたときの予備</div><ol class="dash-plan is-spare">${plan.spare.map(row).join("")}</ol>` : ""}`
