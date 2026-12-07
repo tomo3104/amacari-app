@@ -188,6 +188,16 @@
     <!-- 2026-11-26：様子見（売れ行き待ち）。仕入れ実績のあるASINのカードだけに出す（app.js openReasonModal） -->
     <button id="reason-watch-btn" class="reason-watch-btn hidden">⏸ 様子見（売れ行き待ち・3日）<small>却下に数えません。この出品は3日間出さず、同じ商品の別出品は⭐優先から外します</small></button>
     <div class="reason-grid">
+      <div class="reason-head">採算</div>
+      <button class="reason-btn" data-reason="利益不足">利益不足</button>
+      <button class="reason-btn" data-reason="高値仕入">高値仕入</button>
+      <button class="reason-btn" data-reason="価格変動">価格変動</button>
+      <div class="reason-head">回転・競合</div>
+      <button class="reason-btn" data-reason="回転不良">回転不良</button>
+      <button class="reason-btn" data-reason="Amazon本体あり">Amazon本体あり</button>
+      <button class="reason-btn" data-reason="ライバル多い">ライバル多い</button>
+      <button class="reason-btn" data-reason="売れ筋不明（VR）">売れ筋不明（VR）</button>
+      <!-- 2026-12-08：一番押す「状態」を中段へ（ユーザー：上の方だと左手の親指で押しにくい）。採算・回転を上に -->
       <div class="reason-head">状態</div>
       <button class="reason-btn" data-reason="開封済み">開封済み</button>
       <button class="reason-btn" data-reason="傷・使用感">傷・使用感</button>
@@ -206,15 +216,6 @@
       <button class="reason-btn" data-reason="色・サイズ・容量違い">色・サイズ・容量違い</button>
       <button class="reason-btn" data-reason="海外版・並行輸入">海外版・並行輸入</button>
       <button class="reason-btn" data-reason="セット数違い">セット数違い</button>
-      <div class="reason-head">採算</div>
-      <button class="reason-btn" data-reason="利益不足">利益不足</button>
-      <button class="reason-btn" data-reason="高値仕入">高値仕入</button>
-      <button class="reason-btn" data-reason="価格変動">価格変動</button>
-      <div class="reason-head">回転・競合</div>
-      <button class="reason-btn" data-reason="回転不良">回転不良</button>
-      <button class="reason-btn" data-reason="Amazon本体あり">Amazon本体あり</button>
-      <button class="reason-btn" data-reason="ライバル多い">ライバル多い</button>
-      <button class="reason-btn" data-reason="売れ筋不明（VR）">売れ筋不明（VR）</button>
       <div class="reason-head">リスク（商品そのもの）</div>
       <button class="reason-btn" data-reason="危険物">危険物</button>
       <button class="reason-btn" data-reason="知財・出品不可メーカー">知財・出品不可メーカー</button>
@@ -454,6 +455,6 @@ body.plan-mode .topbar { background: linear-gradient(135deg, #1e3a8a, #2563eb); 
 
 </style>
 
-<script src="app.js?v=113"></script>
+<script src="app.js?v=114"></script>
 </body>
 </html>
