@@ -1206,3 +1206,6 @@ body {
   text-align: center; color: #fff; font-size: 14px; font-weight: 700; pointer-events: none;
   text-shadow: 0 1px 3px rgba(0,0,0,0.8);
 }
+
+/* 2026-12-08：リンクボタンを中段（ランク等の下）へ。下の帯との間を少し空ける */
+.card-links-mid { margin: 2px 0 6px; }

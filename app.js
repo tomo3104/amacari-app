@@ -1019,6 +1019,16 @@ function buildCardEl(card) {
         ／ 検知：${escapeHtml(formatHitTime(card.date))}
         ／ ランク：${formatRank(card.rank)}
       </p>
+      <!-- 2026-12-08：リンクボタンは左手の親指が届く中段へ（ユーザー：最下段だと押しにくい） -->
+      <div class="card-links card-links-mid">
+        <a class="link-btn ${marketplaceInfo(card.mercari_url).cls}" href="${escapeAttr(card.mercari_url)}">${marketplaceInfo(card.mercari_url).label}</a>
+        <a class="link-btn link-monotracer" href="https://www.mono-tracer.com/#/product/${encodeURIComponent(card.asin)}">モノトレ</a>
+        <a class="link-btn link-amazon" href="https://www.amazon.co.jp/dp/${encodeURIComponent(card.asin)}">Amazon</a>
+        <a class="link-btn link-keepa" href="https://keepa.com/#!product/5-${encodeURIComponent(card.asin)}">Keepa</a>
+        <button class="link-btn link-check-restriction no-swipe" data-asin="${escapeAttr(card.asin)}">出品制限確認</button>
+        <button class="link-btn link-report-model no-swipe" data-model="${escapeAttr(card.model)}" data-asin="${escapeAttr(card.asin)}" data-name="${escapeAttr(card.name)}" data-url="${escapeAttr(card.mercari_url)}">🚩型番通報</button>
+        <button class="link-btn link-asin-fix no-swipe" data-row="${card.row}">ASIN修正</button>
+      </div>
       ${buyVerdictHtml(card, actualProfit, amazonPriceNum)}
       ${formatQsLine(card)}
       <div class="card-highlight">
@@ -1038,15 +1048,6 @@ function buildCardEl(card) {
         <div><span>損益分岐点</span>${formatYen(card.pmax)}</div>
         <div><span>利益額</span>${formatYen(actualProfit)}</div>
         <div class="card-grid-wide card-nego"><span>交渉</span>1割 ${formatYen(nego10.negotiatedPrice)}→利益${formatYen(nego10.profit)} ／ 2割 ${formatYen(nego20.negotiatedPrice)}→利益${formatYen(nego20.profit)}</div>
-      </div>
-      <div class="card-links">
-        <a class="link-btn ${marketplaceInfo(card.mercari_url).cls}" href="${escapeAttr(card.mercari_url)}">${marketplaceInfo(card.mercari_url).label}</a>
-        <a class="link-btn link-monotracer" href="https://www.mono-tracer.com/#/product/${encodeURIComponent(card.asin)}">モノトレ</a>
-        <a class="link-btn link-amazon" href="https://www.amazon.co.jp/dp/${encodeURIComponent(card.asin)}">Amazon</a>
-        <a class="link-btn link-keepa" href="https://keepa.com/#!product/5-${encodeURIComponent(card.asin)}">Keepa</a>
-        <button class="link-btn link-check-restriction no-swipe" data-asin="${escapeAttr(card.asin)}">出品制限確認</button>
-        <button class="link-btn link-report-model no-swipe" data-model="${escapeAttr(card.model)}" data-asin="${escapeAttr(card.asin)}" data-name="${escapeAttr(card.name)}" data-url="${escapeAttr(card.mercari_url)}">🚩型番通報</button>
-        <button class="link-btn link-asin-fix no-swipe" data-row="${card.row}">ASIN修正</button>
       </div>
       <details class="card-keepa">
         <summary class="keepa-summary no-swipe">📈 Keepa（90日）を開く</summary>
@@ -1199,6 +1200,9 @@ function buildFurimaCardEl(card) {
     <div class="card-body">
       <p class="card-name">${escapeHtml(card.name)}</p>
       <p class="card-sub">${modelLine}サービス：${escapeHtml(card.service)}${asinLine} ／ 検知：${escapeHtml(formatHitTime(card.date))}</p>
+      <div class="card-links card-links-mid">
+        ${links.join("\n")}
+      </div>
       <div class="card-highlight">
         <div class="highlight-box highlight-margin">
           <span class="label">実利益率</span>
@@ -1219,9 +1223,6 @@ function buildFurimaCardEl(card) {
         <div><span>交渉金額（2割）</span>${formatYen(fNego20.negotiatedPrice)}</div>
         <div><span>利益額</span>${formatYen(card.real_profit)}</div>
         <div><span>交渉利益（2割）</span>${formatYen(fNego20.profit)}</div>
-      </div>
-      <div class="card-links">
-        ${links.join("\n")}
       </div>
     </div>
   `;
