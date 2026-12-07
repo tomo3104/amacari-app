@@ -843,9 +843,9 @@ function photoTileHtml(full) {
   const yahooPath = /auctions\.c\.yimg\.jp\/(images\.auctions\.yahoo\.co\.jp\/[^?]+)/.exec(full);
   if (yahooPath) {
     full  = `https://auctions.c.yimg.jp/${yahooPath[1]}`;
-    small = `https://auc-pctr.c.yimg.jp/i/auctions.c.yimg.jp/${yahooPath[1]}?w=200&h=200`;
+    small = `https://auc-pctr.c.yimg.jp/i/auctions.c.yimg.jp/${yahooPath[1]}?w=320&h=320`;
   } else {
-    small = `https://wsrv.nl/?url=${encodeURIComponent(full)}&w=200&h=200&fit=cover&output=webp&q=60`;
+    small = `https://wsrv.nl/?url=${encodeURIComponent(full)}&w=320&h=320&fit=cover&output=webp&q=60`;
   }
   return `<img class="thumb-tile" src="${escapeAttr(small)}" data-full="${escapeAttr(full)}" data-fb="${escapeAttr(full)}" alt="" draggable="false" onerror="if(this.dataset.fb){this.src=this.dataset.fb;this.dataset.fb='';}else{this.remove();}">`;
 }
@@ -895,17 +895,48 @@ function buildThumbHtml(imageUrl, itemUrl) {
   return `<div class="card-thumb-grid">${tiles.join("")}</div>`;
 }
 
-function openPhotoViewer(src) {
+// 2026-12-08：写真の拡大表示をギャラリーに（ユーザー：1枚ずつ開くのは非効率）。
+// 開いたら横スワイプで同じ出品の他の写真へ（scroll-snap＝端末そのままの滑らかなスワイプ）、
+// 閉じるのは × ボタンか縦スワイプ。写真のタップでは閉じない（横スワイプの途中で閉じないように）。
+function openPhotoViewer(srcs, startIdx) {
+  if (!Array.isArray(srcs)) srcs = [srcs];
+  startIdx = Math.max(0, Math.min(startIdx || 0, srcs.length - 1));
   let ov = document.getElementById("photo-viewer");
   if (!ov) {
     ov = document.createElement("div");
     ov.id = "photo-viewer";
-    ov.innerHTML = `<img alt="">`;
-    ov.addEventListener("click", () => ov.classList.remove("open"));
+    ov.innerHTML = `<div class="pv-track"></div><div class="pv-count"></div><button type="button" class="pv-close" aria-label="閉じる">×</button>`;
     document.body.appendChild(ov);
+    const track = ov.querySelector(".pv-track");
+    const count = ov.querySelector(".pv-count");
+    const close = () => { ov.classList.remove("open"); track.innerHTML = ""; };
+    ov.querySelector(".pv-close").addEventListener("click", e => { e.stopPropagation(); close(); });
+    track.addEventListener("scroll", () => {
+      const n = track.children.length;
+      if (n) count.textContent = `${Math.round(track.scrollLeft / track.clientWidth) + 1} / ${n}`;
+    }, { passive: true });
+    // 縦スワイプ（上下どちらでも80px以上・縦の動きが横より大きい）で閉じる
+    let sx = 0, sy = 0;
+    ov.addEventListener("touchstart", e => { sx = e.touches[0].clientX; sy = e.touches[0].clientY; }, { passive: true });
+    ov.addEventListener("touchend", e => {
+      const t = e.changedTouches[0];
+      const dx = t.clientX - sx, dy = t.clientY - sy;
+      if (Math.abs(dy) > 80 && Math.abs(dy) > Math.abs(dx) * 1.5) close();
+    }, { passive: true });
+    ov._close = close;
   }
-  ov.querySelector("img").src = src;
+  const track = ov.querySelector(".pv-track");
+  track.innerHTML = srcs.map(s => `<div class="pv-slide"><img src="${escapeAttr(s)}" alt="" draggable="false"></div>`).join("");
+  ov.querySelector(".pv-count").textContent = srcs.length > 1 ? `${startIdx + 1} / ${srcs.length}` : "";
   ov.classList.add("open");
+  track.scrollLeft = track.clientWidth * startIdx;
+}
+
+// カード内の写真タイルから、その出品の写真一覧（拡大用URL）と押した写真の番号を作る
+function openPhotoViewerFromTile(tile) {
+  const grid = tile.closest(".card-thumb-grid");
+  const tiles = grid ? [...grid.querySelectorAll(".thumb-tile")] : [tile];
+  openPhotoViewer(tiles.map(t => t.dataset.full || t.src), Math.max(0, tiles.indexOf(tile)));
 }
 
 function buildCardEl(card) {
@@ -1413,6 +1444,8 @@ function attachSwipe(el, card, source) {
   const flags = [likeFlag, nopeFlag, skipFlag, backFlag];
 
   const AXIS_LOCK_THRESHOLD = 8;
+  const TAP_SLOP = 16;   // 写真タップとみなす指のぶれの上限(px)
+  let tapStartAt = 0;
 
   function onStart(x, y) {
     dragging = true;
@@ -1479,8 +1512,9 @@ function attachSwipe(el, card, source) {
     } else {
       el.style.transform = "";
       flags.forEach(f => f.style.opacity = 0);
-      if (tapTile && absX < AXIS_LOCK_THRESHOLD && absY < AXIS_LOCK_THRESHOLD) {
-        openPhotoViewer(tapTile.dataset.full || tapTile.src);
+      // 2026-12-08：タップの判定を緩める（以前は8px動いたら不成立で、指のわずかなぶれで開かなかった）
+      if (tapTile && absX < TAP_SLOP && absY < TAP_SLOP && Date.now() - tapStartAt < 600) {
+        openPhotoViewerFromTile(tapTile);
       }
     }
     tapTile = null;
@@ -1490,6 +1524,7 @@ function attachSwipe(el, card, source) {
     if (e.target.closest(".copy-btn, .keepa-reload-btn, .link-btn, .no-swipe")) return;
     if (state.swipeBlocked) return; // 理由選択中はスワイプ不可
     tapTile = e.target.closest(".thumb-tile");
+    tapStartAt = Date.now();
     el.setPointerCapture(e.pointerId);
     onStart(e.clientX, e.clientY);
   });
