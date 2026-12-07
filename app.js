@@ -3995,9 +3995,18 @@ async function refreshRtAlert() {
       lines.push(`⚠ ミニPCのフリマ監視が止まっています（最後の検知 ${escapeHtml(fmtMdHm(s.fr_last))}）`);
       hints.push("フリマウォッチのタイムラインのタブと、フリマ監視サーバー（黒い画面）を確認");
     }
+    // 2026-12-07：夜の自動リサーチ（メインPC）の巡回が途中で止まったまま（12/6 23:10にタブが置き換わり黙って停止）
+    let arHint = "";
+    if (s && s.ar_stalled) {
+      lines.push(`⚠ 夜の自動リサーチの巡回が止まっています（${escapeHtml(s.ar_group || "")} ${escapeHtml(s.ar_done || "")}・最後に進んだのは ${escapeHtml(fmtMdHm(s.ar_last))}）`);
+      arHint = "メインPCのメルカリのタブでクローラーリサーチを押し直してください";
+    }
     if (lines.length) {
+      const tips = [];
+      if (hints.length) tips.push(`ミニPCのChromeで${hints.join("・")}してください`);
+      if (arHint) tips.push(arHint);
       el.innerHTML = lines.join("<br>")
-        + `<small>ミニPCのChromeで${hints.join("・")}してください（確認 ${escapeHtml(fmtMdHm(s.checked_at))}）</small>`;
+        + `<small>${tips.join("／")}（確認 ${escapeHtml(fmtMdHm(s.checked_at))}）</small>`;
       el.classList.remove("hidden");
     } else {
       el.classList.add("hidden");
