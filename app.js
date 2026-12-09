@@ -1751,7 +1751,7 @@ async function judge(card, judgment, reason, source) {
   if (source === "amacari") markJudgedRecent(card);
   planNoteJudgment(card, judgment);
   try {
-    await gasPost(action, { row: card.row, judgment, reason });
+    await gasPost(action, { row: card.row, url: card.mercari_url || card.url, judgment, reason });
     if (judgment === "却下") {
       if (isFurima) {
         state.furimaLastRejected = card;
@@ -1774,7 +1774,7 @@ async function judge(card, judgment, reason, source) {
   } catch (e) {
     // 2026-11-24変更：以前はalertを出して判定を捨てていた（スワイプが保存されないまま消える）。
     // 端末に保存して、通信が戻ったら自動で送り直す。
-    enqueueFailedSave(action, { row: card.row, judgment, reason }, e);
+    enqueueFailedSave(action, { row: card.row, url: card.mercari_url || card.url, judgment, reason }, e);
   }
 }
 
@@ -1848,7 +1848,7 @@ async function undoLastReject(source) {
   const action = isFurima ? "furimaUndo" : isDesc ? "descUndo" : "undo";
   btn.disabled = true;
   try {
-    await gasPost(action, { row: card.row });
+    await gasPost(action, { row: card.row, url: card.mercari_url || card.url });
     if (isFurima) {
       state.furimaLastRejected = null;
       state.furimaCards.unshift(card);
@@ -2336,7 +2336,7 @@ function expireStaleKeeps(items) {
       let n = 0;
       for (const it of stale) {
         try {
-          await gasPost(archiveJudgeAction(it), { row: it.row, judgment: "却下", reason: KEEP_EXPIRE_REASON, noLog: true });
+          await gasPost(archiveJudgeAction(it), { row: it.row, url: it.mercari_url, judgment: "却下", reason: KEEP_EXPIRE_REASON, noLog: true });
           n++;
         } catch (e) { /* 次回の読み込みで再挑戦 */ }
       }
@@ -2549,11 +2549,11 @@ els.archiveList.addEventListener("click", async e => {
       }
       await gasPost("purchased", { row, kind: item.kind || "hits" });
     } else if (action === "not-purchased") {
-      await gasPost(archiveJudgeAction(item), { row, judgment: "却下", reason: "未購入", noLog: true });
+      await gasPost(archiveJudgeAction(item), { row, url: item.mercari_url, judgment: "却下", reason: "未購入", noLog: true });
     } else if (action === "reject-archive") {
-      await gasPost(archiveJudgeAction(item), { row, judgment: "却下", reason: "キャンセル", noLog: true });
+      await gasPost(archiveJudgeAction(item), { row, url: item.mercari_url, judgment: "却下", reason: "キャンセル", noLog: true });
     } else if (action === "nego-skip") {
-      await gasPost(archiveJudgeAction(item), { row, judgment: "却下", reason: NEGO_FAIL_REASON, noLog: true });
+      await gasPost(archiveJudgeAction(item), { row, url: item.mercari_url, judgment: "却下", reason: NEGO_FAIL_REASON, noLog: true });
     }
     refreshPendingPurchaseBadge();
     // 2026-09-02修正：判定ごとに一覧全体をloadArchive()で読み直していたため、
@@ -3576,7 +3576,7 @@ document.getElementById("plan-body").addEventListener("click", async e => {
     if (!negoSkip && !confirm("このキープを見送ります（却下：未購入）。よろしいですか？")) return;
     keepBtn.disabled = true;
     try {
-      await gasPost(archiveJudgeAction(item), { row: item.row, judgment: "却下", reason: negoSkip ? NEGO_FAIL_REASON : "未購入", noLog: true });
+      await gasPost(archiveJudgeAction(item), { row: item.row, url: item.mercari_url, judgment: "却下", reason: negoSkip ? NEGO_FAIL_REASON : "未購入", noLog: true });
       dropArchiveItem(archiveKey(item));
       refreshPendingPurchaseBadge();
       updatePlanTabBadge();
