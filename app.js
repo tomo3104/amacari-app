@@ -2769,7 +2769,10 @@ const DASH_ROUTE_LABEL = {
 };
 // 見直しの予定。日付の7日前から「見直しの提案」に出す
 const DASH_REVIEW_SCHEDULE = [
-  { date: "2026-12-06", text: "高回転・薄利のルール（[薄利]・売れる目安30日以内を緑表示）を見直す" },
+  // 12/6の[薄利]見直しは済み（31〜60日へ広げない・12/6合意）
+  { date: "2026-12-15", text: "収集元ごとの実績（rt_source_daily）で、当たり0なのに時間を食っている巡回先を外す" },
+  { date: "2026-12-18", text: "仕入候補の期限（24時間で赤・72時間で自動見送り）と交渉NGボタンの効果を確かめる" },
+  { date: "2026-12-22", text: "買う／見送るバッジの基準と、実売の目減り（想定×0.6）を売れた実績で答え合わせ" },
 ];
 // 却下理由が増えたときのヒント
 const DASH_REASON_HINT = {
@@ -3902,7 +3905,12 @@ function dashProposalHtml(m) {
   });
 
   // 却下理由の変化（直近7日 vs その前）
-  const rc = m.reviews.reasons || { recent: {}, prior: {} };
+  // 2026-12-10：11/26に理由ボタンを作り直す前の名前を今の名前にまとめて比べる
+  // （旧「開封・状態不良」が前の期間に残っていて「開封済み」が急増して見えていた）
+  const REASON_ALIAS = { "開封・状態不良": "開封済み", "不一致": "型番違い", "状態悪い": "傷・使用感" };
+  const mergeOld = o => { const r = {}; Object.keys(o || {}).forEach(k => { const n = REASON_ALIAS[k] || k; r[n] = (r[n] || 0) + o[k]; }); return r; };
+  const rc0 = m.reviews.reasons || { recent: {}, prior: {} };
+  const rc = { recent: mergeOld(rc0.recent), prior: mergeOld(rc0.prior) };
   const sum = o => Object.values(o).reduce((s, v) => s + v, 0);
   const rT = sum(rc.recent), pT = sum(rc.prior);
   if (rT >= 30 && pT >= 30) {
