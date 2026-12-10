@@ -12,7 +12,7 @@
 <title>Amacari</title>
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icon-192.png">
-<link rel="stylesheet" href="style.css?v=55">
+<link rel="stylesheet" href="style.css?v=56">
 </head>
 <body>
 <header class="topbar">
@@ -186,47 +186,74 @@
          理由の名前を変えたら Code.gs（PRICE_SENSITIVE_REASONS_ 等）・furima-tools/server.py（NO_RENOTIFY_REASONS）・
          asin-tools/server.py（_JUDGED_PRICE_SENSITIVE）・app.js（MISMATCH_REASONS 等）も合わせること -->
     <!-- 2026-11-26：様子見（売れ行き待ち）。仕入れ実績のあるASINのカードだけに出す（app.js openReasonModal） -->
-    <button id="reason-watch-btn" class="reason-watch-btn hidden">⏸ 様子見（売れ行き待ち・3日）<small>却下に数えません。この出品は3日間出さず、同じ商品の別出品は⭐優先から外します</small></button>
+    <!-- 2026-12-10：説明文を1行に（画面に収めるため） -->
+    <button id="reason-watch-btn" class="reason-watch-btn hidden">⏸ 様子見（3日）<small>却下に数えない・この出品を3日出さない・同じ商品は⭐優先から外す</small></button>
+    <!-- 2026-12-10：スクロールなしで1画面に収め、下半分に寄せる（ユーザー要望・スマホは中央〜下段が押しやすい）。
+         見出しを各グループの左に縦書きで置き、見出しだけの行をなくした。順番は12/8のユーザー指定のまま
+         （商品違い→状態→採算→回転・競合→リスク→その他） -->
     <div class="reason-grid">
-      <div class="reason-head">商品違い</div>
-      <!-- 2026-11-26追加：型番の偶然一致（別ジャンル。型番通報も自動で送る）・色・サイズ・容量違い -->
-      <button class="reason-btn" data-reason="型番違い">型番違い（世代・シリーズ）</button>
-      <button class="reason-btn" data-reason="型番の偶然一致">型番の偶然一致（別ジャンル）</button>
-      <!-- 2026-12-03追加：規格名（BD-R XL 100GB・FHF32EX-N-H・PD35W等）。型番通報も自動で送る -->
-      <button class="reason-btn" data-reason="汎用語・規格名">汎用語・規格名</button>
-      <button class="reason-btn" data-reason="部品・付属品だけ">部品・付属品だけ</button>
-      <button class="reason-btn" data-reason="互換品・他社品">互換品・他社品</button>
-      <button class="reason-btn" data-reason="色・サイズ・容量違い">色・サイズ・容量違い</button>
-      <button class="reason-btn" data-reason="海外版・並行輸入">海外版・並行輸入</button>
-      <button class="reason-btn" data-reason="セット数違い">セット数違い</button>
-      <!-- 2026-12-08：ユーザー指定の順（商品違い→状態→採算→回転・競合→リスク→その他）。左手の親指で押しやすい位置に -->
-      <div class="reason-head">状態</div>
-      <button class="reason-btn" data-reason="開封済み">開封済み</button>
-      <button class="reason-btn" data-reason="傷・使用感">傷・使用感</button>
-      <button class="reason-btn" data-reason="箱つぶれ・外装難">箱つぶれ・外装難</button>
-      <button class="reason-btn" data-reason="状態不明">状態不明</button>
-      <button class="reason-btn" data-reason="付属品不足">付属品不足</button>
-      <button class="reason-btn" data-reason="売切れ">売切れ</button>
-      <div class="reason-head">採算</div>
-      <button class="reason-btn" data-reason="利益不足">利益不足</button>
-      <button class="reason-btn" data-reason="高値仕入">高値仕入</button>
-      <button class="reason-btn" data-reason="価格変動">価格変動</button>
-      <div class="reason-head">回転・競合</div>
-      <button class="reason-btn" data-reason="回転不良">回転不良</button>
-      <button class="reason-btn" data-reason="Amazon本体あり">Amazon本体あり</button>
-      <button class="reason-btn" data-reason="ライバル多い">ライバル多い</button>
-      <button class="reason-btn" data-reason="売れ筋不明（VR）">売れ筋不明（VR）</button>
-      <div class="reason-head">リスク（商品そのもの）</div>
-      <button class="reason-btn" data-reason="危険物">危険物</button>
-      <button class="reason-btn" data-reason="知財・出品不可メーカー">知財・出品不可メーカー</button>
-      <button class="reason-btn" data-reason="医療機器">医療機器</button>
-      <button class="reason-btn" data-reason="真贋リスク">真贋リスク</button>
-      <button class="reason-btn" data-reason="期限商品">期限商品</button>
-      <div class="reason-head">その他</div>
-      <button class="reason-btn" data-reason="大型商品">大型商品</button>
-      <button class="reason-btn" data-reason="オークション">オークション</button>
-      <button class="reason-btn" data-reason="その他" id="reason-other-btn">その他（入力）</button>
-      <button class="reason-btn reason-btn--blacklist" data-reason="ブラックリスト" id="reason-blacklist-btn">🚫 ブラックリスト（永久除外）</button>
+      <div class="reason-group">
+        <div class="reason-head">商品違い</div>
+        <div class="reason-group-btns">
+          <!-- 2026-11-26追加：型番の偶然一致（別ジャンル。型番通報も自動で送る）・色・サイズ・容量違い -->
+          <button class="reason-btn" data-reason="型番違い">型番違い<small>世代・シリーズ</small></button>
+          <button class="reason-btn" data-reason="型番の偶然一致">型番の偶然一致<small>別ジャンル</small></button>
+          <!-- 2026-12-03追加：規格名（BD-R XL 100GB・FHF32EX-N-H・PD35W等）。型番通報も自動で送る -->
+          <button class="reason-btn" data-reason="汎用語・規格名">汎用語・規格名</button>
+          <button class="reason-btn" data-reason="部品・付属品だけ">部品・付属品だけ</button>
+          <button class="reason-btn" data-reason="互換品・他社品">互換品・他社品</button>
+          <button class="reason-btn" data-reason="色・サイズ・容量違い">色・サイズ・容量違い</button>
+          <button class="reason-btn" data-reason="海外版・並行輸入">海外版・並行輸入</button>
+          <button class="reason-btn" data-reason="セット数違い">セット数違い</button>
+        </div>
+      </div>
+      <div class="reason-group">
+        <div class="reason-head">状態</div>
+        <div class="reason-group-btns">
+          <button class="reason-btn" data-reason="開封済み">開封済み</button>
+          <button class="reason-btn" data-reason="傷・使用感">傷・使用感</button>
+          <button class="reason-btn" data-reason="箱つぶれ・外装難">箱つぶれ・外装難</button>
+          <button class="reason-btn" data-reason="状態不明">状態不明</button>
+          <button class="reason-btn" data-reason="付属品不足">付属品不足</button>
+          <button class="reason-btn" data-reason="売切れ">売切れ</button>
+        </div>
+      </div>
+      <div class="reason-group">
+        <div class="reason-head">採算</div>
+        <div class="reason-group-btns">
+          <button class="reason-btn" data-reason="利益不足">利益不足</button>
+          <button class="reason-btn" data-reason="高値仕入">高値仕入</button>
+          <button class="reason-btn" data-reason="価格変動">価格変動</button>
+        </div>
+      </div>
+      <div class="reason-group">
+        <div class="reason-head">回転</div>
+        <div class="reason-group-btns">
+          <button class="reason-btn" data-reason="回転不良">回転不良</button>
+          <button class="reason-btn" data-reason="Amazon本体あり">Amazon本体あり</button>
+          <button class="reason-btn" data-reason="ライバル多い">ライバル多い</button>
+          <button class="reason-btn" data-reason="売れ筋不明（VR）">売れ筋不明（VR）</button>
+        </div>
+      </div>
+      <div class="reason-group">
+        <div class="reason-head">リスク</div>
+        <div class="reason-group-btns">
+          <button class="reason-btn" data-reason="危険物">危険物</button>
+          <button class="reason-btn" data-reason="知財・出品不可メーカー">知財・出品不可メーカー</button>
+          <button class="reason-btn" data-reason="医療機器">医療機器</button>
+          <button class="reason-btn" data-reason="真贋リスク">真贋リスク</button>
+          <button class="reason-btn" data-reason="期限商品">期限商品</button>
+        </div>
+      </div>
+      <div class="reason-group">
+        <div class="reason-head">その他</div>
+        <div class="reason-group-btns">
+          <button class="reason-btn" data-reason="大型商品">大型商品</button>
+          <button class="reason-btn" data-reason="オークション">オークション</button>
+          <button class="reason-btn" data-reason="その他" id="reason-other-btn">その他（入力）</button>
+          <button class="reason-btn reason-btn--blacklist" data-reason="ブラックリスト" id="reason-blacklist-btn">🚫 ブラックリスト（永久除外）</button>
+        </div>
+      </div>
     </div>
     <button id="reason-cancel-btn" class="reason-cancel-btn">← 戻る（却下しない）</button>
   </div>
