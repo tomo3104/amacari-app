@@ -730,9 +730,21 @@ function formatQsLine(card) {
 // 今カートを取っている出品の価格で売った場合の差益も出す（実際の利益は想定の約7割だったズレを仕入れ前に減らす）。
 // FBA手数料＝Amazon価格−損益分岐点(pmax)。カート価格が無い・カートなしの時は出さない。
 const CART_PROFIT_WARN_RATIO = 0.8; // カート価格の差益がカードの差益のこれ未満なら赤で注意
+// 2026-12-10：販売数係が調べてから72時間を過ぎたカート価格は使わない（Code.gs CART_LOSS_MAX_AGE_H_ と同じ）。
+// B091GHSF9H：12/6のカート5,960円のまま、12/10検知（カート約7,100円に戻っていた）のカードが「迷ったら見送り・利益797円」になっていた。
+const CART_PRICE_MAX_AGE_H = 72;
+function qsAtMs(q) {
+  if (!q || !q.at) return null;
+  const t = new Date(String(q.at).slice(0, 16).replace(" ", "T") + ":00+09:00").getTime();
+  return t > 0 ? t : null;
+}
+function cartPriceFresh(q) {
+  const t = qsAtMs(q);
+  return t != null && Date.now() - t <= CART_PRICE_MAX_AGE_H * 3600 * 1000;
+}
 function cartProfit(card) {
   const q = card.qs;
-  if (!q || !(Number(q.buybox_price) > 0)) return null;
+  if (!q || !(Number(q.buybox_price) > 0) || !cartPriceFresh(q)) return null;
   const amazon = Number(card.amazon_price), pmax = Number(card.pmax), price = Number(card.mercari_price);
   if (!(amazon > 0) || !Number.isFinite(pmax) || !Number.isFinite(price)) return null;
   const fee = amazon - pmax;
@@ -753,8 +765,16 @@ function cartProfitHtml(card) {
 function buyboxHtml(q) {
   const bb = q.buybox;
   if (!bb) return "";
-  const price = (q.buybox_price !== null && q.buybox_price !== undefined && q.buybox_price > 0)
+  let price = (q.buybox_price !== null && q.buybox_price !== undefined && q.buybox_price > 0)
     ? ` ¥${Number(q.buybox_price).toLocaleString()}` : "";
+  // 72時間を過ぎたカート価格は判定に使わないので、いつの値かを添える（灰色）
+  if (price && !cartPriceFresh(q)) {
+    const t = qsAtMs(q);
+    if (t != null) {
+      const d = new Date(t + 9 * 3600 * 1000);
+      price += `<small style="color:#888">（${d.getUTCMonth() + 1}/${d.getUTCDate()}時点・古いので判定に使わず）</small>`;
+    }
+  }
   let note = "", cls = "";
   if (bb === "Amazon本体") { note = "（本体がカート）"; cls = "bb-bad"; }
   else if (bb === "なし") { note = "（出しても売れにくい）"; cls = "bb-bad"; }
