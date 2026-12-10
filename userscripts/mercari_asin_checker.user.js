@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Mercari ASIN Checker
 // @namespace    http://tampermonkey.net/
-// @version      3.98
+// @version      3.99
 // @description  メルカリ検索結果をASINリストと照合して仕入れ候補を表示（クローラーリサーチのグループ選択をチェックボックスで複数選択可能に・自動起動(auto_research)完了後に発掘リサーチ(start_desc)へ自動チェーン追加・エラー終了ルートでもチェーンするよう修正・クロール深度分析用にmaker/_pageを送信するよう追加・STATIC_MANUFACTURERSに新規開拓9社を追加・他スクリプトと共有の左下ボタンスタックに統合しUIの乱立を解消・ページ深度ログ分析の結果クロール上限を20→8ページに削減・メルカリ/ヤフーフリマ分離後の再分析でメーカーとカテゴリ横断クロールの傾向差が判明したためグループ別にページ深度を分離(メーカー4ページ・カテゴリ20ページ)・2026-09-07：STATIC_MANUFACTURERS/STATIC_CATEGORIES(手動追記が必要なため実測でmanufacturersシート286件に対し144件まで乖離していたと判明)を、サーバーの/get-manufacturersからの動的取得に変更（サーバー未起動時は従来の固定配列にフォールバック）、カテゴリ判定はシートのgroup表記に頼らずURL構造(category_idありbrand_id無し)で機械的に行うよう変更・2026-09-09：未開封フィルター使用時にhitsシートへ[未開封]タグを付与するよう追加（通常/未開封の実行結果を後から正確に区別するため）・2026-09-10：グループ「TEST」（ヒット条件実験用）はページ深度を8ページに設定・2026-10-11：ヒット数急増の原因（新着出品の多寡）を毎回自動追跡できるよう、商品データに出品日時(created)を追加してサーバーへ送信するよう変更・2026-10-15：318社中238社で早期終了していたのに気づけなかった件の対応として実処理件数/終了理由を完了報告に含めるよう修正、さらにテンプレート再取得ループの無限リトライ防止とサーバー停止時に無照合のまま「完了」扱いされてしまう不具合を修正・同日追加：早期終了の自動復旧手段が無く10/7・10/14で実際に欠損が発生したと判明したため、自動実行時のみ早期終了を検知して10秒後に続きから1回だけ自動リトライする仕組みを追加・同日さらに追加：テンプレート再取得が「10秒待って1回だけ確認」の固定待機だったため新タブの読み込みがわずかに遅れただけで失敗と誤判定されるケースがあったため、1秒おきに最大20秒までポーリングする方式に変更・2026-10-16：芋づる（Amazon Seller ASIN Scraper）がASINをlist.jsonに登録するだけで終わり「今メルカリに出ているか」が次のAR/RT巡回まで分からなかったため、?instant_check=1&keyword=型番で開かれた時に即座に1回だけチェックして結果を画面に表示する仕組みを追加・同日さらに追加：クリック不要の全自動化のため?instant_check_queue=型番1,型番2,...（カンマ区切り）にも対応し、1タブ内で順番に全部チェックできるようにした・同日さらに追加：実機で7件中7件が「HTTP 401」で失敗する事故を確認。runBatchFetch()にある「テンプレート失効検知→削除→再取得→リトライ」が即時チェックには無く、一度失効すると以降全件が失敗し続けていたため、同じ回復ロジックを追加・2026-10-18：/get-manufacturers取得失敗時に古いSTATIC_MANUFACTURERS/STATIC_CATEGORIES（手動更新前提の固定配列）へ黙ってフォールバックする仕様を廃止。10/18夜、PC放置後のコールドスタートでフォールバックが発動し、326社の現行リストでなく274社の古いリストで一晩分のARが気づかれず実行されていたと判明したため。取得失敗は一定時間リトライした上で、ダメなら古いデータは使わず明確に中断するよう変更・2026-11-09：リピート検索(高速・実験)にテンプレート失効時の自動再取得を追加（安定版には11/8に入っていたが高速版は漏れており、約1時間おきにHTTP 401で「バッチ全滅3回連続」即中断していた）
 // @match        https://jp.mercari.com/*
 // @grant        GM_xmlhttpRequest
@@ -1101,18 +1101,25 @@
     // 2026-12-05変更：12/4夜、ネット不調で「Failed to fetch」が3回続き229/315社で終了→10秒後の
     // 自動再開もネットが戻っておらず4社進んだだけで再び終了し、【構造2】約80社が未巡回だった。
     // 一時的な通信切れをやり過ごすため、5分待ってから再開する。最大3回まで（無限ループ防止）。
+    // 2026-12-10変更（v3.99）：12/9夜は回線の短い切断が数分おきに続き、再開のたびに数社ずつ
+    // 進んでいた（55→82→86→89社）のに「3回」を使い切って89/315社で終了した。前回の再開より
+    // 先へ進んでいれば回数を1に戻す。ただし無限ループ防止に、1回の巡回での再開は合計12回まで。
     const AR_RETRY_KEY = 'arAutoRetryState';
     const AR_RETRY_MAX = 3;
+    const AR_RETRY_TOTAL_MAX = 12;
     const AR_RETRY_WAIT_MS = 5 * 60 * 1000;
     function scheduleAutoRetry(groupLabel, resumeFrom, targetLen) {
         if (localStorage.getItem('autoResearch') !== 'true') return false;
         const prev = JSON.parse(localStorage.getItem(AR_RETRY_KEY) || 'null');
-        const attempt = (prev && prev.group === groupLabel) ? prev.attempt + 1 : 1;
-        if (attempt > AR_RETRY_MAX) {
+        const same = prev && prev.group === groupLabel;
+        const progressed = same && resumeFrom > (prev.resumeFrom || 0);
+        const attempt = !same ? 1 : (progressed ? 1 : prev.attempt + 1);
+        const total = same ? (prev.total || prev.attempt || 0) + 1 : 1;
+        if (attempt > AR_RETRY_MAX || total > AR_RETRY_TOTAL_MAX) {
             localStorage.removeItem(AR_RETRY_KEY);
             return false;
         }
-        localStorage.setItem(AR_RETRY_KEY, JSON.stringify({ group: groupLabel, resumeFrom, attempt }));
+        localStorage.setItem(AR_RETRY_KEY, JSON.stringify({ group: groupLabel, resumeFrom, attempt, total }));
         const resumeAt = new Date(Date.now() + AR_RETRY_WAIT_MS);
         const hhmm = `${String(resumeAt.getHours()).padStart(2, '0')}:${String(resumeAt.getMinutes()).padStart(2, '0')}`;
         updateStatus(`${resumeFrom}/${targetLen}件まで完了 → 通信の回復を待って ${hhmm} に自動で再開します（自動リトライ${attempt}/${AR_RETRY_MAX}回目）`);
