@@ -2750,7 +2750,31 @@ function formatHitTime(dateStr) {
 // REAL_PROFIT_FACTOR は月1回くらい実際の売れ方で答え合わせして直す。
 // 2026-12-05：0.7→0.6。SP-APIの入金明細（売れた542個）と突き合わせると、売れた分の実利益は想定の68%、
 //   返金・納品送料等を差し引くと約60%（月額登録料は別）。差のほぼ全部は売るまでのカート価格の下落
-const REAL_PROFIT_FACTOR = 0.6;
+// 2026-12-13：固定の0.6をやめ、毎晩 sell_actual.py が入金明細から出す「直近90日の 実際÷想定」を使う
+//   （ダッシュボードの actual.factor）。読めないときは前回の値（この端末に保存）か0.6。
+const ACTUAL_FACTOR_KEY = "amacari_real_factor";
+let REAL_PROFIT_FACTOR = 0.6;
+let REAL_REVENUE_FACTOR = 0.88; // 売上の掛け率（実際の売値÷出品価格）。下の「お金」の欄で使う
+let REAL_FACTOR_SOURCE = "固定値";
+try {
+  const saved = JSON.parse(localStorage.getItem(ACTUAL_FACTOR_KEY) || "null");
+  if (saved && saved.profit >= 0.3 && saved.profit <= 1) {
+    REAL_PROFIT_FACTOR = saved.profit;
+    if (saved.revenue >= 0.5 && saved.revenue <= 1.1) REAL_REVENUE_FACTOR = saved.revenue;
+    REAL_FACTOR_SOURCE = `入金明細の直近90日（${saved.updated || ""}更新）`;
+  }
+} catch (e) {}
+function applyActualFactors(actual) {
+  if (!actual || !(actual.factor >= 0.3 && actual.factor <= 1)) return;
+  REAL_PROFIT_FACTOR = Math.round(actual.factor * 100) / 100;
+  if (actual.priceRatio >= 0.5 && actual.priceRatio <= 1.1) REAL_REVENUE_FACTOR = Math.round(actual.priceRatio * 100) / 100;
+  REAL_FACTOR_SOURCE = `入金明細の直近90日（${(actual.updated || "").slice(5, 10).replace("-", "/")}更新）`;
+  try {
+    localStorage.setItem(ACTUAL_FACTOR_KEY, JSON.stringify({
+      profit: REAL_PROFIT_FACTOR, revenue: REAL_REVENUE_FACTOR, updated: (actual.updated || "").slice(5, 10).replace("-", "/"),
+    }));
+  } catch (e) {}
+}
 const GOAL_STAGES = [150000, 200000, 250000, 300000]; // 月の利益（実売見込み）
 const FINAL_DAILY_GOAL = 10000;
 const GOAL_STAGE_KEY = "amacari_goal_stage";
@@ -2792,7 +2816,7 @@ const DASH_REVIEW_SCHEDULE = [
   // 12/6の[薄利]見直しは済み（31〜60日へ広げない・12/6合意）
   { date: "2026-12-15", text: "収集元ごとの実績（rt_source_daily）で、当たり0なのに時間を食っている巡回先を外す" },
   { date: "2026-12-18", text: "仕入候補の期限（24時間で赤・72時間で自動見送り）と交渉NGボタンの効果を確かめる" },
-  { date: "2026-12-22", text: "買う／見送るバッジの基準と、実売の目減り（想定×0.6）を売れた実績で答え合わせ" },
+  { date: "2026-12-22", text: "買う／見送るバッジの基準を売れた実績（ログタブ「売れた分の実績」）で答え合わせ" },
 ];
 // 却下理由が増えたときのヒント
 const DASH_REASON_HINT = {
@@ -2825,6 +2849,7 @@ async function loadLog(fresh) {
     const data = await gasFetch("dashboard", fresh === true ? { fresh: "1" } : undefined);
     if (data.error) throw new Error(data.error);
     dashData = data;
+    applyActualFactors(data.actual);
     renderDashboard(data);
   } catch (e) {
     updated.textContent = "";
@@ -2928,7 +2953,9 @@ function renderDashboard(d) {
     `集計 ${d.generatedAt}（10分ごとに更新・↻で今すぐ）` + ((d.errors || []).length ? ` ／ 一部読めませんでした：${d.errors.join("、")}` : "");
   document.getElementById("dash-body").innerHTML = [
     dashHeroHtml(m),
+    dashStockHtml(m),
     dashMoneyHtml(m),
+    dashActualHtml(m),
     dashTodoHtml(m),
     dashLeverHtml(m),
     dashDailyHtml(m),
@@ -2971,7 +2998,7 @@ function dashHeroHtml(m) {
         ${m.monthDays ? `<span>このペースで月末 約${dashCompact(forecast)}円${forecast >= m.stage.monthly ? "（段クリア）" : ""}</span>` : ""}
         ${delta != null ? `<span class="${delta >= 0 ? "dash-up" : "dash-down"}">${delta >= 0 ? "▲" : "▼"} 先月比 ${delta >= 0 ? "+" : "−"}${dashYen(Math.abs(delta))}/日</span>` : ""}
       </div>
-      <p class="dash-sub">${range}。利益はすべて実売見込み（売上管理シートの想定利益×${REAL_PROFIT_FACTOR}。Amazonの入金明細と突き合わせると、返金・送料込みで想定の約6割だったため）。どこかの月で今の段に届いたら次の段に上がります。最終目標は1日 ${dashYen(FINAL_DAILY_GOAL)}。</p>
+      <p class="dash-sub">${range}。利益はすべて実売見込み（売上管理シートの想定利益×${REAL_PROFIT_FACTOR}。この掛け率は${REAL_FACTOR_SOURCE}の「実際の利益÷想定の利益」で、返金・納品送料込み）。どこかの月で今の段に届いたら次の段に上がります。最終目標は1日 ${dashYen(FINAL_DAILY_GOAL)}。</p>
     </section>`;
 }
 
@@ -2979,7 +3006,7 @@ function dashHeroHtml(m) {
 // 仕入金額は実際に払った額なので1つ。売上・利益・ROIは「想定」（売上管理シート）と
 // 「実売見込み」を並べる。2025-12〜の仕入れ583個を注文と突き合わせた結果、実際の売値は
 // 想定の88%（金額の重みつき）、利益は想定の70%だった。
-const REAL_REVENUE_FACTOR = 0.88;
+// 2026-12-13：REAL_REVENUE_FACTOR は上（REAL_PROFIT_FACTOR の隣）で宣言し、入金明細の実績で上書きする
 function dashMoneyHtml(m) {
   const raw = (m.d.sales && m.d.sales.months) || [];
   if (!raw.length || raw.every(x => x.revenue == null)) return ""; // GASが古い版のとき
@@ -3006,7 +3033,81 @@ function dashMoneyHtml(m) {
         <thead><tr><th></th>${cols.map(c => `<th>${c.label}</th>`).join("")}</tr></thead>
         <tbody>${rows.map(r => `<tr><th>${r.name}</th>${r.cells.map(v => `<td>${v}</td>`).join("")}</tr>`).join("")}</tbody>
       </table>
-      <p class="dash-sub">想定＝売上管理シート（仕入れた時のカート価格）。見込み＝実際の売れ方で直した額（売上は想定×${REAL_REVENUE_FACTOR}・利益は×${REAL_PROFIT_FACTOR}）。ROI＝利益÷仕入金額。売れるまで平均3〜4週間かかるので、今月仕入れた分の多くはまだ売れていません。</p>
+      <p class="dash-sub">想定＝売上管理シート（仕入れた時のカート価格）。見込み＝実際の売れ方で直した額（売上は想定×${REAL_REVENUE_FACTOR}・利益は×${REAL_PROFIT_FACTOR}。${REAL_FACTOR_SOURCE}）。ROI＝利益÷仕入金額。売れるまで平均3〜4週間かかるので、今月仕入れた分の多くはまだ売れていません。</p>
+    </section>`;
+}
+
+// --- 在庫の見張り（2026-12-13）：売れ残りの警告と対策 ---
+// asin-tools/stock_watch.py が毎晩、FBA在庫・今のカート・売上管理シートから1SKUずつ判定する（売上管理シート「在庫チェック」）。
+// 赤＝今すぐ決める（損切り・長期保管料）／橙＝手を打つ（分岐割れ・本体がカート等）／黄＝気にかける／緑＝順調・納品中
+const STOCK_LEVEL = {
+  "赤": { cls: "is-red", label: "今すぐ決める" },
+  "橙": { cls: "is-orange", label: "手を打つ" },
+  "黄": { cls: "is-yellow", label: "気にかける" },
+  "緑": { cls: "is-green", label: "順調" },
+};
+function dashStockHtml(m) {
+  const s = m.d.stock;
+  if (!s || !s.items || !s.items.length) return "";
+  const cnt = { "赤": 0, "橙": 0, "黄": 0, "緑": 0 };
+  let units = 0, cost = 0;
+  s.items.forEach(x => { cnt[x.level] = (cnt[x.level] || 0) + 1; units += x.qty || 0; cost += (x.cost || 0) * (x.qty || 0); });
+  const esc = v => String(v == null ? "" : v).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  const yen = v => (v == null ? "−" : dashYen(v));
+  const itemHtml = x => {
+    const lv = STOCK_LEVEL[x.level] || STOCK_LEVEL["緑"];
+    const facts = [
+      x.age != null ? `仕入れから${x.age}日` : "",
+      x.price ? `出品 ${yen(x.price)}` : "",
+      x.cart ? `カート ${yen(x.cart)}${x.owner ? `（${esc(x.owner)}）` : ""}` : "",
+      x.breakeven ? `分岐 ${yen(x.breakeven)}` : "",
+      x.nowProfit != null ? `今売ると <b class="${x.nowProfit < 0 ? "dash-down" : ""}">${yen(x.nowProfit)}</b>` : "",
+      x.qty > 1 ? `${x.qty}個` : "",
+    ].filter(Boolean).join("・");
+    return `
+      <li class="stock-item ${lv.cls}">
+        <div class="stock-head"><span class="stock-badge">${esc(x.status)}</span>
+          <a href="https://www.amazon.co.jp/dp/${esc(x.asin)}" target="_blank" rel="noopener">${esc(x.name)}</a></div>
+        <div class="stock-facts">${facts}</div>
+        ${x.advice ? `<div class="stock-advice">${esc(x.advice)}</div>` : ""}
+      </li>`;
+  };
+  const warn = s.items.filter(x => x.level !== "緑");
+  const ok = s.items.filter(x => x.level === "緑");
+  const summary = Object.keys(STOCK_LEVEL).map(k =>
+    `<span class="stock-count ${STOCK_LEVEL[k].cls}">${STOCK_LEVEL[k].label} ${cnt[k] || 0}</span>`).join("");
+  return `
+    <section class="dash-card">
+      <h3 class="dash-title">在庫の見張り（売れ残りの警告と対策）</h3>
+      <div class="stock-summary">${summary}</div>
+      <p class="dash-sub">FBAの在庫 ${s.items.length}SKU・${units}個（仕入れ額 約${dashYen(cost)}）。${esc(s.updated)}時点。損益分岐＝この値段より安く売ると赤字になる線（手数料・外注費込み）。</p>
+      ${warn.length ? `<ul class="stock-list">${warn.map(itemHtml).join("")}</ul>` : `<p class="dash-sub">気になる在庫はありません。</p>`}
+      ${ok.length ? `<details class="stock-ok"><summary>順調・納品中 ${ok.length}SKU を見る</summary><ul class="stock-list">${ok.map(itemHtml).join("")}</ul></details>` : ""}
+    </section>`;
+}
+
+// --- 売れた分の実績（2026-12-13）：Amazonの入金明細で、売れた月ごとの本当の利益 ---
+// asin-tools/sell_actual.py が毎晩、入金明細と売上管理シートをSKUで結びつけて書く（売上管理スプレッドシートの「実利益_明細」）
+function dashActualHtml(m) {
+  const a = m.d.actual;
+  if (!a || !a.months || !a.months.length) return "";
+  const cols = a.months.slice(0, 2);
+  const pct = v => (Number.isFinite(v) ? `${Math.round(v * 100)}%` : "−");
+  const rows = [
+    { name: "売れた個数", cells: cols.map(c => `<b>${c.shipped}個</b>${c.lossUnits ? `<div class="dash-money-est">うち赤字 ${c.lossUnits}個</div>` : ""}`) },
+    { name: "実際の利益", cells: cols.map(c => `<b>${dashYen(c.actual)}</b><div class="dash-money-est">想定 ${dashYen(c.expected)}（${pct(c.expected ? c.actual / c.expected : NaN)}）</div>`) },
+    { name: "売上", cells: cols.map(c => `<b>${dashYen(c.revenue)}</b>`) },
+    { name: "売れるまで", cells: cols.map(c => (c.avgDays ? `平均 ${Math.round(c.avgDays)}日` : "−")) },
+  ];
+  const label = c => (c.month === m.monthKey ? `今月（${Number(c.month.slice(5))}月）` : `${Number(c.month.slice(5))}月`);
+  return `
+    <section class="dash-card">
+      <h3 class="dash-title">売れた分の実績（売れた月で集計）</h3>
+      <table class="rt-log-table dash-money">
+        <thead><tr><th></th>${cols.map(c => `<th>${label(c)}</th>`).join("")}</tr></thead>
+        <tbody>${rows.map(r => `<tr><th>${r.name}</th>${r.cells.map(v => `<td>${v}</td>`).join("")}</tr>`).join("")}</tbody>
+      </table>
+      <p class="dash-sub">Amazonの入金明細から。実際の利益＝実際の売値−Amazon手数料（実額）−仕入れ値−外注費で、返金・納品送料も差し引き済み（月額登録料は別）。直近90日は ${a.units}個で 実際÷想定 ${pct(a.factor)}・赤字 ${a.lossUnits}個・平均 ${a.avgDays ? Math.round(a.avgDays) : "−"}日で売れています。1個ずつの明細は売上管理シートの「実利益_明細」（${a.updated}更新）。</p>
     </section>`;
 }
 

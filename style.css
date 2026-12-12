@@ -1241,3 +1241,28 @@ body {
 
 /* 2026-12-08：リンクボタンを中段（ランク等の下）へ。下の帯との間を少し空ける */
 .card-links-mid { margin: 2px 0 6px; }
+
+/* 2026-12-13：在庫の見張り（ログタブ） */
+.stock-summary { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 2px; }
+.stock-count { font-size: 12px; font-weight: 700; padding: 3px 8px; border-radius: 999px; background: #f0efec; color: #52514e; }
+.stock-count.is-red { background: #fde7e5; color: #b3261e; }
+.stock-count.is-orange { background: #fdeedd; color: #a55300; }
+.stock-count.is-yellow { background: #fbf4d4; color: #7a6200; }
+.stock-count.is-green { background: #e6f4ea; color: #1e6b35; }
+.stock-list { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.stock-item { border-left: 4px solid #d6d4cc; background: #faf9f6; border-radius: 8px; padding: 8px 10px; }
+.stock-item.is-red { border-left-color: #d93025; background: #fdf3f2; }
+.stock-item.is-orange { border-left-color: #e8710a; background: #fef7ef; }
+.stock-item.is-yellow { border-left-color: #e5b800; }
+.stock-item.is-green { border-left-color: #34a853; }
+.stock-head { font-size: 13px; line-height: 1.4; }
+.stock-head a { color: #1f1f1d; text-decoration: none; }
+.stock-badge { display: inline-block; font-size: 11px; font-weight: 700; padding: 1px 6px; margin-right: 6px; border-radius: 4px; background: #fff; border: 1px solid currentColor; }
+.stock-item.is-red .stock-badge { color: #b3261e; }
+.stock-item.is-orange .stock-badge { color: #a55300; }
+.stock-item.is-yellow .stock-badge { color: #7a6200; }
+.stock-item.is-green .stock-badge { color: #1e6b35; }
+.stock-facts { font-size: 12px; color: #52514e; margin-top: 3px; }
+.stock-advice { font-size: 12px; color: #1f1f1d; margin-top: 4px; line-height: 1.5; }
+.stock-ok { margin-top: 10px; font-size: 12px; color: #52514e; }
+.stock-ok summary { cursor: pointer; }
