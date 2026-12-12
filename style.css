@@ -1266,3 +1266,9 @@ body {
 .stock-advice { font-size: 12px; color: #1f1f1d; margin-top: 4px; line-height: 1.5; }
 .stock-ok { margin-top: 10px; font-size: 12px; color: #52514e; }
 .stock-ok summary { cursor: pointer; }
+/* 2026-12-13：価格の見直し */
+.stock-subtitle { font-size: 13px; font-weight: 700; margin: 12px 0 0; color: #1f1f1d; }
+.stock-item.is-price { border-left-color: #2a78d6; background: #f2f7fd; }
+.stock-price { font-size: 14px; margin-top: 3px; }
+.stock-price span { font-size: 12px; margin-left: 4px; }
+.stock-price .dash-up { color: #1e6b35; font-weight: 700; }

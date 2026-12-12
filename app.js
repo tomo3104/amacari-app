@@ -3072,6 +3072,16 @@ function dashStockHtml(m) {
         ${x.advice ? `<div class="stock-advice">${esc(x.advice)}</div>` : ""}
       </li>`;
   };
+  // 2026-12-13：価格の見直し（価格改定ツールの微調整用。ツールは作らず、どの商品をいくらに直すかだけ出す）
+  const recs = s.items.filter(x => x.recPrice);
+  const recHtml = recs.length ? `
+      <h4 class="stock-subtitle">価格の見直し ${recs.length}件（価格改定ツールの微調整に）</h4>
+      <ul class="stock-list">${recs.map(x => `
+        <li class="stock-item is-price">
+          <div class="stock-head"><a href="https://www.amazon.co.jp/dp/${esc(x.asin)}" target="_blank" rel="noopener">${esc(x.name)}</a></div>
+          <div class="stock-price">${yen(x.price)} → <b>${yen(x.recPrice)}</b>${x.recDiff != null ? `<span class="${x.recDiff < 0 ? "dash-down" : "dash-up"}">（1個 ${x.recDiff >= 0 ? "+" : "−"}${dashYen(Math.abs(x.recDiff))}）</span>` : ""}</div>
+          <div class="stock-facts">${esc(x.recReason)}・SKU ${esc(x.sku)}</div>
+        </li>`).join("")}</ul>` : "";
   const warn = s.items.filter(x => x.level !== "緑");
   const ok = s.items.filter(x => x.level === "緑");
   const summary = Object.keys(STOCK_LEVEL).map(k =>
@@ -3081,6 +3091,8 @@ function dashStockHtml(m) {
       <h3 class="dash-title">在庫の見張り（売れ残りの警告と対策）</h3>
       <div class="stock-summary">${summary}</div>
       <p class="dash-sub">FBAの在庫 ${s.items.length}SKU・${units}個（仕入れ額 約${dashYen(cost)}）。${esc(s.updated)}時点。損益分岐＝この値段より安く売ると赤字になる線（手数料・外注費込み）。</p>
+      ${recHtml}
+      ${recs.length ? `<h4 class="stock-subtitle">売れ残りの警告</h4>` : ""}
       ${warn.length ? `<ul class="stock-list">${warn.map(itemHtml).join("")}</ul>` : `<p class="dash-sub">気になる在庫はありません。</p>`}
       ${ok.length ? `<details class="stock-ok"><summary>順調・納品中 ${ok.length}SKU を見る</summary><ul class="stock-list">${ok.map(itemHtml).join("")}</ul></details>` : ""}
     </section>`;
