@@ -1,7 +1,9 @@
 // ==UserScript==
 // @name         QS販売数係（Amacari）
 // @namespace    amacari
-// @version      1.2
+// @version      1.3
+// @updateURL    https://raw.githubusercontent.com/tomo3104/amacari-app/main/userscripts/qs_sales_collector.user.js
+// @downloadURL  https://raw.githubusercontent.com/tomo3104/amacari-app/main/userscripts/qs_sales_collector.user.js
 // @description  精査待ちの商品のAmazonページを順に開き、クイックショップの「過去の販売数」を読み取ってAmacariに送る。専用タブでだけ動く。
 // @match        https://www.amazon.co.jp/*
 // @run-at       document-idle
