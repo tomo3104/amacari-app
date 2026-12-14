@@ -723,7 +723,10 @@ function formatQsLine(card) {
   }
   const days = (q.days !== null && q.days !== undefined) ? `<br>⏱ 売れる目安 <b>約${q.days}日</b>` : "";
   // 2026-12-06：カート価格の差益は「買う／見送る」バッジ（buyVerdict）にまとめたので、ここでは出さない（1画面に収めるため）
-  return `<div class="qs-line ${cls}">📦 月平均 <b>${avg}</b>個${recent}${sellers}${days}${buyboxHtml(q)}</div>`;
+  // 2026-12-14：大型（販売数係が記録したFBA手数料が550円以上・Code.gs attachQsSales_ の q.large）は
+  //   納品代行の外注費330＋送料700円がかかる（標準は71円）。差益が薄い大型を避ける目安。
+  const large = q.large ? `<br><span class="qs-large">🚚 大型：FBA手数料${formatYen(q.fba_fee)}＋納品代行${formatYen(PLAN_OUTSOURCE_FEE_LARGE)}（標準は71円）</span>` : "";
+  return `<div class="qs-line ${cls}">📦 月平均 <b>${avg}</b>個${recent}${sellers}${days}${buyboxHtml(q)}${large}</div>`;
 }
 
 // 2026-12-03：カート価格で計算した差益。カードの差益はヒット時のAmazon価格（list.json）で出しているので、
@@ -3156,6 +3159,7 @@ const PLAN_MIN_MONTHLY = 0.10;
 const PLAN_MIN_PROFIT = 500;
 // 2026-12-14：納品代行の外注費＋外注送料（売上管理シート「標準」60＋11円）。プランの差益から引く
 const PLAN_OUTSOURCE_FEE = 71;
+const PLAN_OUTSOURCE_FEE_LARGE = 1030; // 大型（外注費330＋外注送料700）。販売数係のFBA手数料で判定（card.qs.large）
 // 2026-11-26：🔄高回転・薄利はプランでは売れる目安15日以内だけ（ユーザーの見立て：仕入れ→Amazon在庫まで約10日＋
 // 入金2週間ごと。15日で売れれば約1か月で資金が戻る）。16〜30日はARに緑で出るが、プランには入れない。
 const PLAN_THIN_MAX_DAYS = 15;
@@ -3358,9 +3362,10 @@ function planCardFigures(card) {
   // カードの「利益額」と同じ（損益分岐点−価格）。2026-12-03：カート価格で計算した差益の方が少なければそちらを使う
   const base = Number(card.pmax) - price;
   const cp = cartProfit(card);
-  // 2026-12-14：売上管理シートの単利益に合わせて納品代行の外注費（標準60＋送料11円）も引く。
-  //   カードではサイズが分からないので標準の金額（大型は1,030円だが仕入れの約1%）
-  const profit = (cp != null && cp < base ? cp : base) - PLAN_OUTSOURCE_FEE;
+  // 2026-12-14：売上管理シートの単利益に合わせて納品代行の外注費＋送料も引く
+  //   （標準71円・大型1,030円。大型は販売数係のFBA手数料で判定、未取得なら標準）
+  const outsource = card.qs && card.qs.large ? PLAN_OUTSOURCE_FEE_LARGE : PLAN_OUTSOURCE_FEE;
+  const profit = (cp != null && cp < base ? cp : base) - outsource;
   const days = card.qs && card.qs.status === "ok" && card.qs.days != null ? Number(card.qs.days) : null;
   const monthly = days && price > 0 ? (profit / price) * (30 / Math.max(days, 1)) : null;
   return { price, profit, days, monthly };
