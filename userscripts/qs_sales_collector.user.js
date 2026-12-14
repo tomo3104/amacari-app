@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         QS販売数係（Amacari）
 // @namespace    amacari
-// @version      1.1
+// @version      1.2
 // @description  精査待ちの商品のAmazonページを順に開き、クイックショップの「過去の販売数」を読み取ってAmacariに送る。専用タブでだけ動く。
 // @match        https://www.amazon.co.jp/*
 // @run-at       document-idle
@@ -116,9 +116,11 @@
     const row = lab => { const m = t.match(new RegExp(lab + "\\s+(\\d+)\\s+(\\d+)")); return m ? [+m[1], +m[2]] : null; };
     const m1 = row("1ヶ月前"), m2 = row("2ヶ月前"), m3 = row("3ヶ月前"), total = row("3ヶ月合計"), avg = row("月間平均");
     if (!avg && !total) return null;
+    // 表の1列目が新品、2列目が中古（2026-12-14 B0167QVAUE でユーザー確認：モノトレーサーの新品9・中古2と一致）
     const r = {
       m1: m1 && m1[0], m2: m2 && m2[0], m3: m3 && m3[0],
       total: total && total[0], avg: avg && avg[0],
+      used_m1: m1 && m1[1], used_avg: avg && avg[1],
     };
     // 出品者数（メイン商品の欄：<span>出品者数</span> の周り。関連商品側は<th>なので除外）
     for (const sp of document.querySelectorAll("span")) {

@@ -721,12 +721,14 @@ function formatQsLine(card) {
       ? `（FBA ${q.fba_sellers}人${q.amazon_seller ? "・Amazon本体あり" : ""}）` : "";
     sellers = `／新品${q.new_sellers}人${fba}`;
   }
+  // 2026-12-14：月平均はもともと新品の数字（クイックショップの表の1列目）。中古（2列目）が取れていれば並べる
+  const used = (q.used_avg !== null && q.used_avg !== undefined) ? `／中古 月${q.used_avg}個` : "";
   const days = (q.days !== null && q.days !== undefined) ? `<br>⏱ 売れる目安 <b>約${q.days}日</b>` : "";
   // 2026-12-06：カート価格の差益は「買う／見送る」バッジ（buyVerdict）にまとめたので、ここでは出さない（1画面に収めるため）
   // 2026-12-14：大型（販売数係が記録したFBA手数料が550円以上・Code.gs attachQsSales_ の q.large）は
   //   納品代行の外注費330＋送料700円がかかる（標準は71円）。差益が薄い大型を避ける目安。
   const large = q.large ? `<br><span class="qs-large">🚚 大型：FBA手数料${formatYen(q.fba_fee)}＋納品代行${formatYen(PLAN_OUTSOURCE_FEE_LARGE)}（標準は71円）</span>` : "";
-  return `<div class="qs-line ${cls}">📦 月平均 <b>${avg}</b>個${recent}${sellers}${days}${buyboxHtml(q)}${large}</div>`;
+  return `<div class="qs-line ${cls}">📦 新品 月平均 <b>${avg}</b>個${recent}${used}${sellers}${days}${buyboxHtml(q)}${large}</div>`;
 }
 
 // 2026-12-03：カート価格で計算した差益。カードの差益はヒット時のAmazon価格（list.json）で出しているので、
@@ -765,6 +767,7 @@ function cartProfitHtml(card) {
 // 2026-12-03：カートを取っている出品の種類（qs_sales.py の N・O列）。ユーザーの考え：
 // 本体がいてもカートを取っていなければ商機／カートなしは出品しても売れにくい／自己発送がカートならFBAの自分は挑める。
 // 販売数係が調べた瞬間の状態なので、精査時と違うこともある。
+const CART_NONE_SELLING_MIN = 3; // カートなしでも新品が月この個数以上売れていれば「品切れぎみ」と出す
 function buyboxHtml(q) {
   const bb = q.buybox;
   if (!bb) return "";
@@ -780,6 +783,9 @@ function buyboxHtml(q) {
   }
   let note = "", cls = "";
   if (bb === "Amazon本体") { note = "（本体がカート）"; cls = "bb-bad"; }
+  // 2026-12-14：新品が売れているのにカートなし＝手ごろな新品の出品が無い（品切れぎみ）こともある
+  //   （B0167QVAUE ICF-P36：新品は自己発送2人の26,800円だけ、新品は月9〜13個・その値段で売れていた）
+  else if (bb === "なし" && Number(q.avg) >= CART_NONE_SELLING_MIN) { note = "（新品の出品が高値だけ・品切れぎみ。売れる値段はモノトレで確認）"; cls = "bb-mid"; }
   else if (bb === "なし") { note = "（出しても売れにくい）"; cls = "bb-bad"; }
   else if (bb === "自己発送") { note = "（FBAなら挑める）"; cls = "bb-good"; }
   else if (bb === "FBA" && q.amazon_seller) { note = "（本体はカート外）"; cls = "bb-good"; }
@@ -1107,7 +1113,11 @@ function buyVerdict(card, profit, amazonPrice) {
   const dTxt = "";
   if (p < VERDICT_MIN_PROFIT) return { cls: "v-ng", label: "× 見送り", why: `${pTxt}（${VERDICT_MIN_PROFIT}円未満）` };
   // 2026-12-06：Amazon本体がカートを取っている／カートが無い商品はプランと同じく買い判定にしない
-  if (q && q.buybox === "なし") return { cls: "v-maybe", label: "△ カートなし", why: `出しても売れにくい・${pTxt}${mTxt}` };
+  if (q && q.buybox === "なし") {
+    // 2026-12-14：新品が売れていれば「品切れぎみ」。利益はAmazon価格（自己発送の高値）次第なのでモノトレで売値を確かめる
+    if (Number(q.avg) >= CART_NONE_SELLING_MIN) return { cls: "v-maybe", label: "△ カートなし（品切れぎみ）", why: `新品は月${q.avg}個売れている・売れる値段をモノトレで確認・${pTxt}${mTxt}` };
+    return { cls: "v-maybe", label: "△ カートなし", why: `出しても売れにくい・${pTxt}${mTxt}` };
+  }
   if (planAmazonBlocks(q)) return { cls: "v-maybe", label: "△ 本体がカート", why: `本体にカートを取られやすい・${pTxt}${mTxt}` };
   if (days == null) return { cls: "v-maybe", label: "△ 売れる目安なし", why: `${pTxt}${mTxt}・販売数を見て判断` };
   if (days > VERDICT_OK_DAYS) return { cls: "v-ng", label: "× 見送り", why: `目安${days}日（${VERDICT_OK_DAYS}日超は赤字15%）・${pTxt}` };
