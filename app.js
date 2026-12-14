@@ -2373,7 +2373,7 @@ function expireStaleKeeps(items) {
 function negoPanelHtml(item, buyAttr, skipAttr) {
   return `
     <div class="keep-nego">
-      <div>交渉なし・この値段（${formatYen(item.mercari_price)}）のままでも：<b>差益 ${formatYen(item.diff)}</b> ／ 実利益率 ${formatPercent(item.real_margin)} ／ ROI ${formatPercent(item.roi)}</div>
+      <div>交渉なし・この値段（${formatYen(item.mercari_price)}）のままでも：<b>差益 ${formatYen(archiveProfit(item))}</b> ／ 実利益率 ${formatPercent(archiveMargin(item))} ／ ROI ${formatPercent(archiveRoi(item))}</div>
       <div class="keep-nego-sub">出品ページで今の値段を確かめてから決めてください。見送ると、値下げされたときにまたカードに出ます。</div>
       <div class="keep-nego-actions">
         <button ${buyAttr}>この値段で買う</button>
@@ -2390,13 +2390,29 @@ function shortDateTime(s) {
 function dropArchiveItem(key) {
   if (state.archiveLastItems) state.archiveLastItems = state.archiveLastItems.filter(i => archiveKey(i) !== key);
 }
+// 2026-12-14：仕入候補の差益は売上管理シートの単利益と同じ式（Code.gs attachEstimatedProfit_：
+//   72時間以内のカート価格・SP-APIの手数料・納品代行の外注費を引く）。無い古い応答はヒット時の diff。
+function archiveProfit(item) {
+  return item.est_profit != null ? Number(item.est_profit) : (Number(item.diff) || 0);
+}
+function archiveMargin(item) { return item.est_profit != null ? item.est_margin : item.real_margin; }
+function archiveRoi(item) { return item.est_profit != null ? item.est_roi : item.roi; }
+// ヒット時の差益と100円以上違うときだけ、何で変わったかを小さく添える
+function archiveProfitNote(item) {
+  const b = item.est_basis;
+  if (item.est_profit == null || !b) return "";
+  const hitDiff = Number(item.diff) || 0;
+  if (Math.abs(hitDiff - Number(item.est_profit)) < 100) return "";
+  const price = b.cart ? `カート${formatYen(b.sell)}（${shortDateTime(b.cart_at)}）` : `Amazon${formatYen(b.sell)}`;
+  return `<p class="archive-profit-note">ヒット時 ${formatYen(hitDiff)} → ${price}・納品代行${b.outsource}円${b.large ? "（大型）" : ""}込み</p>`;
+}
 function archiveJudgeAction(item) {
   return item.kind === "furima" ? "furimaJudge" : item.kind === "desc" ? "descJudge" : "judge";
 }
 
 function archiveItemHtml(item) {
   const age = archiveAgeDays(item.date);
-  const diff = Number(item.diff) || 0;
+  const diff = archiveProfit(item);
   const purchased = item.judgment === "購入済み";
   // 2026-11-23：フリマ・発掘の仕入候補も出すようになったので、どのタブの候補か分かるようにする
   const kindLabel = item.kind === "furima" ? "フリマ" : item.kind === "desc" ? "発掘" : "";
@@ -2408,13 +2424,14 @@ function archiveItemHtml(item) {
         <p class="name">${kindLabel ? `<span class="archive-kind">${kindLabel}</span> ` : ""}${escapeHtml(item.name)}</p>
         <p class="archive-money">
           <span class="archive-price">${formatYen(item.mercari_price)}</span>
-          <span class="archive-diff${diff >= 2000 ? " is-big" : ""}">差益 ${formatYen(item.diff)}</span>
+          <span class="archive-diff${diff >= 2000 ? " is-big" : ""}">差益 ${formatYen(diff)}</span>
           <span class="archive-age${age != null && age >= 8 ? " is-old" : ""}">${archiveAgeLabel(age)}</span>
         </p>
+        ${purchased ? "" : archiveProfitNote(item)}
         ${archiveSortMode() === "added" && !purchased
           ? `<p class="archive-added">追加 ${shortDateTime(archiveAddedAt(item))}${item.added_exact === false ? "ごろ" : ""}</p>`
           : ""}
-        <p class="meta">実利益率 ${formatPercent(item.real_margin)} ／ ROI ${formatPercent(item.roi)} ／ ${escapeHtml(item.judgment)}${item.reason === "売上管理シートで確認" ? "（売上管理シートで確認）" : ""}</p>
+        <p class="meta">実利益率 ${formatPercent(archiveMargin(item))} ／ ROI ${formatPercent(archiveRoi(item))} ／ ${escapeHtml(item.judgment)}${item.reason === "売上管理シートで確認" ? "（売上管理シートで確認）" : ""}</p>
       </div>
       <div class="archive-actions">
         <a class="${marketplaceInfo(item.mercari_url).cls}" href="${escapeAttr(item.mercari_url)}">${marketplaceInfo(item.mercari_url).label}で見る</a>
@@ -2455,7 +2472,7 @@ function renderArchive(items, autoMatched = []) {
     g.sort(byAdded
       ? (a, b) => (archiveAddedAt(a) < archiveAddedAt(b) ? 1 : -1)
       : (a, b) => (Number(a.mercari_price) || 0) - (Number(b.mercari_price) || 0));
-    const best = Math.max(...g.map(i => Number(i.diff) || 0));
+    const best = Math.max(...g.map(archiveProfit));
     const newest = g.reduce((s, i) => (i.date > s ? i.date : s), "");
     const added = g.reduce((s, i) => (archiveAddedAt(i) > s ? archiveAddedAt(i) : s), "");
     return { items: g, best, newest, added, age: archiveAgeDays(newest) };
@@ -3137,6 +3154,8 @@ function dashActualHtml(m) {
 const PLAN_MAX_DAYS = 45;
 const PLAN_MIN_MONTHLY = 0.10;
 const PLAN_MIN_PROFIT = 500;
+// 2026-12-14：納品代行の外注費＋外注送料（売上管理シート「標準」60＋11円）。プランの差益から引く
+const PLAN_OUTSOURCE_FEE = 71;
 // 2026-11-26：🔄高回転・薄利はプランでは売れる目安15日以内だけ（ユーザーの見立て：仕入れ→Amazon在庫まで約10日＋
 // 入金2週間ごと。15日で売れれば約1か月で資金が戻る）。16〜30日はARに緑で出るが、プランには入れない。
 const PLAN_THIN_MAX_DAYS = 15;
@@ -3339,7 +3358,9 @@ function planCardFigures(card) {
   // カードの「利益額」と同じ（損益分岐点−価格）。2026-12-03：カート価格で計算した差益の方が少なければそちらを使う
   const base = Number(card.pmax) - price;
   const cp = cartProfit(card);
-  const profit = cp != null && cp < base ? cp : base;
+  // 2026-12-14：売上管理シートの単利益に合わせて納品代行の外注費（標準60＋送料11円）も引く。
+  //   カードではサイズが分からないので標準の金額（大型は1,030円だが仕入れの約1%）
+  const profit = (cp != null && cp < base ? cp : base) - PLAN_OUTSOURCE_FEE;
   const days = card.qs && card.qs.status === "ok" && card.qs.days != null ? Number(card.qs.days) : null;
   const monthly = days && price > 0 ? (profit / price) * (30 / Math.max(days, 1)) : null;
   return { price, profit, days, monthly };
@@ -3432,7 +3453,7 @@ function planKeepItems() {
   const withAge = items.map(i => ({ item: i, age: archiveAgeDays(archiveAddedAt(i)) }));
   // 2026-12-05：24時間たって決めてほしいもの（⏰）を先に
   const fresh = withAge.filter(x => x.age == null || x.age <= PLAN_KEEP_DAYS)
-    .sort((a, b) => (keepIsDue(b.item) - keepIsDue(a.item)) || ((Number(b.item.diff) || 0) - (Number(a.item.diff) || 0)));
+    .sort((a, b) => (keepIsDue(b.item) - keepIsDue(a.item)) || (archiveProfit(b.item) - archiveProfit(a.item)));
   const old = withAge.filter(x => x.age != null && x.age > PLAN_KEEP_DAYS);
   return { fresh, old };
 }
@@ -3458,7 +3479,7 @@ function planKeepHtml() {
   const { fresh, old } = planKeepItems();
   if (!fresh.length && !old.length) return "";
   state.planKeepMap = new Map(fresh.map(x => [archiveKey(x.item), x.item]));
-  const total = fresh.reduce((s, x) => s + Math.max(0, Number(x.item.diff) || 0), 0);
+  const total = fresh.reduce((s, x) => s + Math.max(0, archiveProfit(x.item)), 0);
   const rows = fresh.map(({ item, age }) => {
     const name = String(item.name || "").replace(/\[[^\]]*\]/g, "").trim();
     const info = marketplaceInfo(item.mercari_url);
@@ -3469,7 +3490,7 @@ function planKeepHtml() {
           ${keepIsDue(item) ? `<div class="keep-due-label">${keepDueLabel(item)}</div>` : ""}
           <div class="plan-keep-name">${escapeHtml(name.length > 40 ? name.slice(0, 40) + "…" : name)}</div>
           <div class="dash-plan-figs">
-            <span>差益 <b>${formatYen(item.diff)}</b></span>
+            <span>差益 <b>${formatYen(archiveProfit(item))}</b></span>
             <span>仕入 ${formatYen(item.mercari_price)}</span>
             <span class="${age != null && age >= 4 ? "plan-keep-old" : ""}">キープ${age == null ? "" : age === 0 ? " 今日から" : ` ${age}日目`}</span>
           </div>
