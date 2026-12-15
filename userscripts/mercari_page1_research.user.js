@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         メルカリ リアルタイムリサーチ
 // @namespace    http://tampermonkey.net/
-// @version      3.38
-// @description  リアルタイムリサーチ：メーカー101社内蔵・fetch+XHRインターセプト・オークション観測ログ追加・manufacturersシートとの差分9件（新規メーカー4件＋新設カテゴリ5件）を追加・新規開拓5社（ムサシ・ボンマック・ピクセラ・レコルト・CFD販売）を追加・他スクリプトと共有の左下ボタンスタックに統合しUIの乱立を解消・2026-09-07：STATIC_MAKERS(手動追記が必要なため実測でmanufacturersシート286件に対し159件まで乖離)を、サーバーの/get-manufacturersからの動的取得に変更（サーバー未起動時は従来の内蔵リストにフォールバック）・2026-09-13：ページ読み込みのたびに無条件でメーカーリストを先読みしていたのをやめ、実際にRTを開始する時だけ取得するよう変更（発掘リサーチ等の高速なページ遷移中に無関係な接続エラーが大量発生していた問題への対応）・2026-10-02：①1メーカーあたり最大3ページまで遡って取得するよう変更（ページ1のみでは自動リサーチが拾う売れ残り2ページ目以降をRTが構造的に取りこぼしていたため）②maker名をサーバーに送っていなかったため、実験緩和ルール対象のエレコム・サンワサプライ・アイ・オー・データがRTだけ常に厳しい通常ルールで判定されていたバグを修正③動的取得成功時にSTATIC_MAKERS同梱のカテゴリ横断検索（約50件）が丸ごと脱落していた問題を修正し、動的取得の成否に関わらず常時合流するよう分離・2026-10-20：buildBodyFromUrl()がbrandId/categoryIdしか巡回先URLから反映しておらず、item_condition_id（新品指定）・status・価格帯・keyword等は最初にテンプレートを取得した時の値のまま全メーカー・全カテゴリで使われ続けていたバグを修正（実機で設定上のコンディションが新品以外の商品が多数ヒットに含まれる実害を確認）・2026-11-13：8サイクルに1回、全メーカーを売り切れ(status=sold_out)で取得し/collect-itemsへ送る型番収集サイクルを追加（RTは常時回っていて忘れられないため、別途起動が必要だったクローラーコレクトを相乗りさせる狙い。頻度はCOLLECT_EVERY_N_CYCLESで調整可能）・2026-11-20：対象を「メーカー巡回（従来のRT）」と「リアルタイムリピート（RR：仕入れ実績のある型番だけを型番キーワードで検索）」から切り替えられるようにした（実験）・2026-11-26：v3.35 混合モード（RR3周→RT1周）を追加。v3.36 「個人出品のみ」がAPIに渡っておらずRRにメルカリShopsが混ざっていたバグを修正（IDがm＋数字以外を除外）・2026-12-06：v3.37 型番収集（売り切れ）サイクルを停止（COLLECT_ENABLED=false）。新型番から仕入れ0のため、その時間をRTに回す・2026-12-06：v3.38 RRの周ごとに、仕入れ実績の多いRTの巡回先（上位最大25か所・rr_list.jsonのhot_makers）を1ページずつ相乗りで見る
+// @version      3.39
+// @description  リアルタイムリサーチ：メーカー101社内蔵・fetch+XHRインターセプト・オークション観測ログ追加・manufacturersシートとの差分9件（新規メーカー4件＋新設カテゴリ5件）を追加・新規開拓5社（ムサシ・ボンマック・ピクセラ・レコルト・CFD販売）を追加・他スクリプトと共有の左下ボタンスタックに統合しUIの乱立を解消・2026-09-07：STATIC_MAKERS(手動追記が必要なため実測でmanufacturersシート286件に対し159件まで乖離)を、サーバーの/get-manufacturersからの動的取得に変更（サーバー未起動時は従来の内蔵リストにフォールバック）・2026-09-13：ページ読み込みのたびに無条件でメーカーリストを先読みしていたのをやめ、実際にRTを開始する時だけ取得するよう変更（発掘リサーチ等の高速なページ遷移中に無関係な接続エラーが大量発生していた問題への対応）・2026-10-02：①1メーカーあたり最大3ページまで遡って取得するよう変更（ページ1のみでは自動リサーチが拾う売れ残り2ページ目以降をRTが構造的に取りこぼしていたため）②maker名をサーバーに送っていなかったため、実験緩和ルール対象のエレコム・サンワサプライ・アイ・オー・データがRTだけ常に厳しい通常ルールで判定されていたバグを修正③動的取得成功時にSTATIC_MAKERS同梱のカテゴリ横断検索（約50件）が丸ごと脱落していた問題を修正し、動的取得の成否に関わらず常時合流するよう分離・2026-10-20：buildBodyFromUrl()がbrandId/categoryIdしか巡回先URLから反映しておらず、item_condition_id（新品指定）・status・価格帯・keyword等は最初にテンプレートを取得した時の値のまま全メーカー・全カテゴリで使われ続けていたバグを修正（実機で設定上のコンディションが新品以外の商品が多数ヒットに含まれる実害を確認）・2026-11-13：8サイクルに1回、全メーカーを売り切れ(status=sold_out)で取得し/collect-itemsへ送る型番収集サイクルを追加（RTは常時回っていて忘れられないため、別途起動が必要だったクローラーコレクトを相乗りさせる狙い。頻度はCOLLECT_EVERY_N_CYCLESで調整可能）・2026-11-20：対象を「メーカー巡回（従来のRT）」と「リアルタイムリピート（RR：仕入れ実績のある型番だけを型番キーワードで検索）」から切り替えられるようにした（実験）・2026-11-26：v3.35 混合モード（RR3周→RT1周）を追加。v3.36 「個人出品のみ」がAPIに渡っておらずRRにメルカリShopsが混ざっていたバグを修正（IDがm＋数字以外を除外）・2026-12-06：v3.37 型番収集（売り切れ）サイクルを停止（COLLECT_ENABLED=false）。新型番から仕入れ0のため、その時間をRTに回す・2026-12-06：v3.38 RRの周ごとに、仕入れ実績の多いRTの巡回先（上位最大25か所・rr_list.jsonのhot_makers）を1ページずつ相乗りで見る・2026-12-15：v3.39 同じ検索（カテゴリ・ブランド・キーワードが同じ）を1周に何度も見ていたのを1回に。シートから巡回先が取れない時は内蔵の古いリストではなく前回取れたリストを使う（シートで止めた巡回先が回り続けていたため）
 // @match        https://jp.mercari.com/*
 // @grant        none
 // @run-at       document-start
@@ -328,14 +328,56 @@
     // サーバー未起動時は従来の内蔵リストにフォールバックする。
     // このスクリプトは@grant noneのためGM_xmlhttpRequestが使えず、素のfetch()を使う
     // （/get-manufacturersは既にCORSヘッダーを返す実装になっているため呼び出せる）。
+    // 2026-12-15 v3.39：シートから取れなかった時に内蔵の古いリスト（STATIC_MAKERS）へ戻ると、
+    // シートで止めた巡回先（CAR MATE・シマノ等 D=0）まで毎周回っていた（rt_source_daily で確認）。
+    // 取れた時のリストを端末に保存しておき、取れない時はまずそれを使う。待ち時間も8秒→20秒。
+    const P1_MAKERS_CACHE = 'p1r_makers_cache';
+    let _makersSource = '';
     function fetchDynamicMakers() {
         const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), 8000);
+        const timer = setTimeout(() => controller.abort(), 20000);
         return fetch('http://localhost:8766/get-manufacturers', { signal: controller.signal })
             .then(res => res.json())
-            .then(data => (data.manufacturers || []).filter(m => m.url))
-            .catch(() => null)
+            .then(data => {
+                const list = (data.manufacturers || []).filter(m => m.url);
+                if (list.length === 0) throw new Error('empty');
+                try { ls.set(P1_MAKERS_CACHE, JSON.stringify(list.map(m => ({ name: m.name, url: m.url })))); } catch (e) {}
+                _makersSource = 'server';
+                return list;
+            })
+            .catch(() => {
+                try {
+                    const cached = JSON.parse(ls.get(P1_MAKERS_CACHE) || 'null');
+                    if (cached && cached.length > 0) { _makersSource = 'cache'; return cached; }
+                } catch (e) {}
+                _makersSource = '';
+                return null;
+            })
             .finally(() => clearTimeout(timer));
+    }
+
+    // 2026-12-15 v3.39：同じ検索を1周に何度も見ていた（manufacturersシートの同名の重複行・
+    // 内蔵カテゴリ（STATIC_CATEGORIES）・【構造】行が同じ category_id。47カテゴリ・RT取得時間の約35%）。
+    // カテゴリ・ブランド・キーワードが同じ検索は最初の1つだけ残す（シート側の名前が優先）。
+    function searchKey(url) {
+        try {
+            const q = new URL(url).searchParams;
+            const k = [q.get('category_id') || '', q.get('brand_id') || '', q.get('keyword') || ''];
+            return k.join('') ? k.join('|') : url;
+        } catch (e) {
+            return url;
+        }
+    }
+    function dedupeTargets(list) {
+        const seen = new Set();
+        const out = [];
+        for (const m of list) {
+            const k = searchKey(m.url);
+            if (seen.has(k)) continue;
+            seen.add(k);
+            out.push(m);
+        }
+        return out;
     }
 
     async function loadMakers() {
@@ -343,18 +385,18 @@
         let makerUrls;
         if (dynamic && dynamic.length > 0) {
             makerUrls = dynamic.map(m => ({ name: m.name, url: normalizeRtUrl(m.url) }));
-            p1Log(`makers: ${makerUrls.length}件（サーバーから動的取得）`);
+            p1Log(`makers: ${makerUrls.length}件（${_makersSource === 'cache' ? 'サーバーから取れず・前回取得分' : 'サーバーから動的取得'}）`);
         } else {
             makerUrls = STATIC_MAKERS.map(m => ({ name: m.name, url: normalizeRtUrl(m.url) }));
             p1Log(`makers: ${makerUrls.length}件（内蔵リスト・フォールバック）`);
         }
         // STATIC_CATEGORIESは動的取得の成否に関わらず常に合流させる（上のコメント参照）。
-        // フォールバック時はSTATIC_MAKERS内の同一カテゴリ分と重複するが、実害は
-        // 二重チェックされる程度でヒット判定上の問題はないため許容する。
+        // 同じ検索の重複は dedupeTargets で除く（v3.39）。
         const categoryUrls = STATIC_CATEGORIES.map(m => ({ name: m.name, url: normalizeRtUrl(m.url) }));
-        _searchUrls = makerUrls.concat(categoryUrls);
+        const all = makerUrls.concat(categoryUrls);
+        _searchUrls = dedupeTargets(all);
         _activeTarget = 'maker';
-        p1Log(`makers合計: ${_searchUrls.length}件（カテゴリ横断${categoryUrls.length}件含む）`);
+        p1Log(`makers合計: ${_searchUrls.length}件（カテゴリ横断${categoryUrls.length}件含む・同じ検索の重複${all.length - _searchUrls.length}件を除外）`);
     }
 
     // ── リアルタイムリピート（RR）の対象 ───────────────────────────────────
