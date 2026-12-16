@@ -1162,7 +1162,7 @@ function buyVerdict(card, profit, amazonPrice) {
   }
   if (planAmazonBlocks(q)) return { cls: "v-maybe", label: "△ 本体がカート", why: `本体にカートを取られやすい・${pTxt}${mTxt}` };
   const r = recoveryCalc(card, days);
-  if (!r) return { cls: "v-maybe", label: "△ 売れる目安なし", why: `${pTxt}${mTxt}・販売数を見て判断` };
+  if (!r) return { cls: "v-maybe", label: q ? "△ 売れる目安なし" : "△ 販売数を調べ中", why: `${pTxt}${mTxt}・${q ? "販売数を見て判断" : "調べ終わるとランクが出ます"}` };
   if (days > VERDICT_OK_DAYS) return { cls: "v-ng", label: "× 見送り", why: `売れるのが遅い（目安${days}日）・お金が止まる・${pTxt}` };
   const back = `約${r.total}日で回収`;
   const facts = `${recoveryTimesText(r)}・手残り約${formatYen(Math.round(r.net / 10) * 10)}・${back}${cartTxt ? "・カート価格で計算" : ""}`;
@@ -1266,6 +1266,11 @@ function buildFurimaCardEl(card) {
     return { negotiatedPrice, profit, margin, roi };
   }
 
+  // 2026-12-17：AR/RTと同じランク（S〜D）と販売数。フリマのカードは損益分岐点・価格の項目名が違うので合わせる
+  const fRankCard = { ...card, pmax: fBreakeven, mercari_price: fPriceNum };
+  const rankHtml = card.asin && fBreakeven > 0 && fPriceNum > 0
+    ? buyVerdictHtml(fRankCard, fBreakeven - fPriceNum, fAmazonPrice) + formatQsLine(fRankCard) : "";
+
   const fNego10 = fNegotiationAt(0.9); // 1割引き
   const fNego20 = fNegotiationAt(0.8); // 2割引き
 
@@ -1286,6 +1291,7 @@ function buildFurimaCardEl(card) {
       <div class="card-links card-links-mid">
         ${links.join("\n")}
       </div>
+      ${rankHtml}
       <div class="card-highlight">
         <div class="highlight-box highlight-margin">
           <span class="label">実利益率</span>
