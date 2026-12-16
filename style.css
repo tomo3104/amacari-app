@@ -370,6 +370,18 @@ body {
   line-height: 1.4;
 }
 .buy-verdict b { font-size: 15px; white-space: nowrap; }
+/* 2026-12-17：S〜Dのランク */
+.buy-verdict { align-items: center; flex-wrap: nowrap; }
+.bv-rank { flex: none; width: 40px; height: 40px; border-radius: 9px; display: flex; align-items: center; justify-content: center; font-style: normal; font-size: 27px; font-weight: 900; line-height: 1; color: #fff; background: #64748b; }
+.bv-text { display: flex; flex-direction: column; min-width: 0; }
+.buy-verdict.v-s { background: #fef3c7; color: #78350f; border: 3px solid #f59e0b; }
+.v-s .bv-rank, .rank-chip.rank-S { background: #b45309; }
+.v-buy .bv-rank, .rank-chip.rank-A { background: #15803d; }
+.v-ok .bv-rank, .rank-chip.rank-B { background: #0f766e; }
+.v-nego .bv-rank, .rank-chip.rank-C { background: #1d4ed8; }
+.v-ng .bv-rank, .rank-chip.rank-D { background: #b91c1c; }
+.v-maybe .bv-rank { background: #a16207; }
+.rank-chip { display: inline-block; min-width: 20px; margin-right: 5px; border-radius: 5px; padding: 1px 4px; text-align: center; font-style: normal; font-weight: 900; color: #fff; background: #64748b; }
 .buy-verdict.v-buy { background: #dcfce7; color: #166534; border: 2px solid #22c55e; }
 .buy-verdict.v-ok { background: #ecfdf5; color: #166534; border: 1px solid #86efac; }
 .buy-verdict.v-nego { background: #eff6ff; color: #1e40af; border: 2px solid #60a5fa; }
