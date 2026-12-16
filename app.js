@@ -1091,15 +1091,53 @@ function buildCardEl(card) {
 }
 
 // 2026-12-06：買う／見送るの目安バッジ（ユーザー：脳死でも買える分かりやすい基準がほしい）。
-// 根拠：Amazonの入金明細と突き合わせた売れた542個（実際に売れるまでの日数・想定利益・利益率）。
-//   ◎ 売れる目安30日以内・利益1,000円以上・実利益率25%以上 → 実利益 平均約1,800円・赤字1%
-//   ○ 売れる目安45日以内・利益1,500円以上               → 平均約1,900円・赤字3%
-//   × 売れる目安46日超（平均約1,400円・赤字15%）／利益700円未満
-//   △ それ以外（30日以内でも利益1,000円未満は平均約580円）
-// 利益はカート価格で計算した差益の方が小さければそちら（カートが正義）。売れる目安はQS販売数からの予測で、実際の日数とずれることがある。
-const VERDICT_BUY_DAYS = 30, VERDICT_BUY_PROFIT = 1000, VERDICT_BUY_MARGIN = 25;
-const VERDICT_OK_DAYS = 45, VERDICT_OK_PROFIT = 1500;
-const VERDICT_MIN_PROFIT = 700;
+// 2026-12-17：基準を「利益率」から「お金の働き」に変更。
+//   ユーザー：資金はギリギリ。利益率が低いと心理的に避けてしまうので、回収の速さと薄利のバランスを基準にしてほしい。
+//   お金の働き ＝ 1万円を30日使って手元に残る金額 ＝ 手残り ÷ 仕入れ値 × 10,000 × 30 ÷ 回収日数
+//     手残り  ＝ 見込み利益 ×（回収日数ごとの実現率）− 返金・納品送料（1個300円）
+//     回収日数 ＝ 売れる目安 ＋ 納品にかかる日数（仕入れてから売れるまで最短で約10日）
+//   この1年の平均（いつもの仕入れ）が約3,500円。根拠は売れた673個：30日以内に売れた分は使ったお金×時間の23%で利益の50%、
+//   61日以上は53%で利益の23%。同じ利益率13%でも早く売れれば、売れ残る厚利より効率がよい。
+//   ◎ いつもの約1.4倍以上（5,000円〜）・手残り500円以上  ○ いつもの仕入れ以上（3,500円〜）・手残り400円以上
+//   💬 2割までの値引きで○に届く → いくら以下なら買いかを出す（実際の仕入れの多くは値下げ後の価格で買っている）
+//   × 2割引きでも届かない／売れる目安46日超
+// 売れる目安（QS販売数からの予測）と実際の日数の合い具合は、まだ件数不足で確かめられていない。
+const VERDICT_OK_DAYS = 45;
+const RECOVERY_LEAD_DAYS = 10;   // 仕入れ→FBA納品まで
+const RECOVERY_COST = 300;       // 返金・納品送料の1個あたり平均
+const RECOVERY_AVG = 3500;       // いつもの仕入れ（1年の平均）
+const RECOVERY_GREAT = 5000;
+const RECOVERY_NET_OK = 400, RECOVERY_NET_GREAT = 500;
+const RECOVERY_NEGO_MAX = 0.2;   // 値引き交渉で見込む上限
+const RECOVERY_THIN_MARGIN = 25; // 利益率がこれ未満の買い判定は「薄利でも」と書く
+function recoveryKeepRate(totalDays) { return totalDays <= 30 ? 0.8 : totalDays <= 60 ? 0.67 : 0.6; }
+// 利益が0になる仕入れ値（カート価格の方が安ければそちら・納品代行込み）
+function recoveryTop(card) {
+  const pmax = Number(card.pmax), price = Number(card.mercari_price);
+  if (!(pmax > 0) || !(price > 0)) return null;
+  const cp = cartProfit(card);
+  const top = cp != null ? Math.min(pmax, cp + price) : pmax;
+  return top - (card.qs && card.qs.large ? PLAN_OUTSOURCE_FEE_LARGE : PLAN_OUTSOURCE_FEE);
+}
+function recoveryCalc(card, days) {
+  const top = recoveryTop(card), price = Number(card.mercari_price);
+  if (top == null || days == null || !Number.isFinite(Number(days))) return null;
+  const total = RECOVERY_LEAD_DAYS + Number(days);
+  const keep = recoveryKeepRate(total);
+  const net = (top - price) * keep - RECOVERY_COST;
+  const power = net / price * 10000 * 30 / total;
+  // ○に届く仕入れ値（お金の働きと手残りの両方を満たす上限）
+  const byPower = (top * keep - RECOVERY_COST) / (keep + RECOVERY_AVG * total / 300000);
+  const byNet = top - (RECOVERY_COST + RECOVERY_NET_OK) / keep;
+  const target = Math.floor(Math.min(byPower, byNet) / 10) * 10;
+  const level = power >= RECOVERY_GREAT && net >= RECOVERY_NET_GREAT ? "great"
+    : target >= price || (power >= RECOVERY_AVG && net >= RECOVERY_NET_OK) ? "ok"
+    : target >= price * (1 - RECOVERY_NEGO_MAX) ? "nego" : "ng";
+  return { net, power, total, target, level, times: power / RECOVERY_AVG };
+}
+function recoveryTimesText(r) {
+  return r.net <= 0 ? "手残りなし" : `お金の働き いつもの${r.times.toFixed(1)}倍`;
+}
 function buyVerdict(card, profit, amazonPrice) {
   const cp = cartProfit(card);
   const p = (cp != null && cp < profit) ? cp : profit;
@@ -1107,11 +1145,10 @@ function buyVerdict(card, profit, amazonPrice) {
   const margin = amazonPrice ? p / amazonPrice * 100 : null;
   const q = card.qs;
   const days = (q && q.days !== null && q.days !== undefined) ? Number(q.days) : null;
-  const pTxt = `利益${formatYen(p)}${cp != null && cp < profit ? `（カート価格・${formatYen(profit - cp)}減）` : ""}`;
+  const cartTxt = cp != null && cp < profit ? `（カート価格・${formatYen(profit - cp)}減）` : "";
+  const pTxt = `利益${formatYen(p)}${cartTxt}`;
   const mTxt = margin != null ? `・率${Math.round(margin)}%` : "";
-  // 売れる目安は販売数の行に大きく出ているので、ここでは見送りの理由になる時だけ書く
-  const dTxt = "";
-  if (p < VERDICT_MIN_PROFIT) return { cls: "v-ng", label: "× 見送り", why: `${pTxt}（${VERDICT_MIN_PROFIT}円未満）` };
+  if (p <= 0) return { cls: "v-ng", label: "× 見送り", why: pTxt };
   // 2026-12-06：Amazon本体がカートを取っている／カートが無い商品はプランと同じく買い判定にしない
   if (q && q.buybox === "なし") {
     // 2026-12-14：新品が売れていれば「品切れぎみ」。利益はAmazon価格（自己発送の高値）次第なのでモノトレで売値を確かめる
@@ -1119,13 +1156,19 @@ function buyVerdict(card, profit, amazonPrice) {
     return { cls: "v-maybe", label: "△ カートなし", why: `出しても売れにくい・${pTxt}${mTxt}` };
   }
   if (planAmazonBlocks(q)) return { cls: "v-maybe", label: "△ 本体がカート", why: `本体にカートを取られやすい・${pTxt}${mTxt}` };
-  if (days == null) return { cls: "v-maybe", label: "△ 売れる目安なし", why: `${pTxt}${mTxt}・販売数を見て判断` };
-  if (days > VERDICT_OK_DAYS) return { cls: "v-ng", label: "× 見送り", why: `目安${days}日（${VERDICT_OK_DAYS}日超は赤字15%）・${pTxt}` };
-  if (days <= VERDICT_BUY_DAYS && p >= VERDICT_BUY_PROFIT && margin != null && margin >= VERDICT_BUY_MARGIN) {
-    return { cls: "v-buy", label: "◎ 即買い", why: `${dTxt}${pTxt}${mTxt}` };
+  const r = recoveryCalc(card, days);
+  if (!r) return { cls: "v-maybe", label: "△ 売れる目安なし", why: `${pTxt}${mTxt}・販売数を見て判断` };
+  if (days > VERDICT_OK_DAYS) return { cls: "v-ng", label: "× 見送り", why: `売れるのが遅い（目安${days}日）・お金が止まる・${pTxt}` };
+  const back = `約${r.total}日で回収`;
+  const facts = `${recoveryTimesText(r)}・手残り約${formatYen(Math.round(r.net / 10) * 10)}・${back}${cartTxt ? "・カート価格で計算" : ""}`;
+  const thin = margin != null && margin < RECOVERY_THIN_MARGIN;
+  if (r.level === "great") return { cls: "v-buy", label: thin ? "◎ 薄利でも即買い" : "◎ 即買い", why: facts };
+  if (r.level === "ok") return { cls: "v-ok", label: thin ? "○ 薄利でも買い" : "○ 買い", why: facts };
+  if (r.level === "nego") {
+    const cut = Number(card.mercari_price) - r.target;
+    return { cls: "v-nego", label: `💬 ${formatYen(r.target)}以下なら買い`, why: `あと${formatYen(cut)}（${Math.ceil(cut / Number(card.mercari_price) * 100)}%）値引き・今のままだと${r.net <= 0 ? "手残りなし" : `いつもの${r.times.toFixed(1)}倍`}・${back}` };
   }
-  if (p >= VERDICT_OK_PROFIT) return { cls: "v-ok", label: "○ 買い", why: `${dTxt}${pTxt}${mTxt}` };
-  return { cls: "v-maybe", label: "△ 迷ったら見送り", why: `${dTxt}${pTxt}${mTxt}` };
+  return { cls: "v-ng", label: "× 見送り", why: r.net <= 0 ? `手残りなし・2割引きでも届かない・${pTxt}` : `${facts}・2割引きでも届かない` };
 }
 function buyVerdictHtml(card, profit, amazonPrice) {
   const v = buyVerdict(card, profit, amazonPrice);
@@ -2387,6 +2430,7 @@ function negoPanelHtml(item, buyAttr, skipAttr) {
   return `
     <div class="keep-nego">
       <div>交渉なし・この値段（${formatYen(item.mercari_price)}）のままでも：<b>差益 ${formatYen(archiveProfit(item))}</b> ／ 実利益率 ${formatPercent(archiveMargin(item))} ／ ROI ${formatPercent(archiveRoi(item))}</div>
+      ${item.qs ? buyVerdictHtml(item, Number(item.pmax) - Number(item.mercari_price), Number(item.amazon_price)) : ""}
       <div class="keep-nego-sub">出品ページで今の値段を確かめてから決めてください。見送ると、値下げされたときにまたカードに出ます。</div>
       <div class="keep-nego-actions">
         <button ${buyAttr}>この値段で買う</button>
@@ -2847,7 +2891,8 @@ const DASH_REVIEW_SCHEDULE = [
   // 12/15に一度見た：当たり50件では巡回先ごとの差が偶然と区別できず、先に同じ検索の重複を除いた（RTスクリプト v3.39）
   { date: "2026-12-29", text: "収集元ごとの実績（rt_source_daily・review_log）で、当たり0なのに時間を食っている巡回先を外す（12/15は数字不足で見送り。家電カテゴリ＝精査120枚で当たり0に注目）" },
   { date: "2026-12-18", text: "仕入候補の期限（24時間で赤・72時間で自動見送り）と交渉NGボタンの効果を確かめる" },
-  { date: "2026-12-22", text: "買う／見送るバッジの基準を売れた実績（ログタブ「売れた分の実績」）で答え合わせ" },
+  { date: "2026-12-22", text: "買う／見送るバッジの「売れる目安」が実際の日数と合っているか、売れた実績（実利益_明細）で途中確認" },
+  { date: "2027-01-20", text: "お金の働き（12/17〜のバッジ・プラン）で買った分が、見込みどおりの日数と手残りになったか答え合わせ" },
 ];
 // 却下理由が増えたときのヒント
 const DASH_REASON_HINT = {
@@ -3177,7 +3222,7 @@ const PLAN_THIN_MAX_DAYS = 15;
 const PLAN_MAX_PICKS = 12;
 const PLAN_SPARE = 5;
 // 2026-12-03：利益と回転のバランスで選ぶ（planScore）。数字は仮。1〜2週間後に実際に売れた日数と利益で見直す。
-const PLAN_FAST_DAYS = 15;        // 売れる目安がこれ以内なら回転の割引なし
+const PLAN_NEGO_DISCOUNT = 0.6;   // 値引きが要るカードの点数の下げ幅
 const PLAN_AVG_DAYS_MAX = 20;     // プラン全体の平均の売れる目安の上限（在庫を抱え込まない）
 const PLAN_PRIORITY_BOOST = 1.3;  // 優先カードの点数の上げ幅（過去の仕入れ率が高い分）
 const PLAN_UNKNOWN_DAYS = 30;     // 売れる目安が分からないカードはこの日数として扱う
@@ -3379,7 +3424,9 @@ function planCardFigures(card) {
   const profit = (cp != null && cp < base ? cp : base) - outsource;
   const days = card.qs && card.qs.status === "ok" && card.qs.days != null ? Number(card.qs.days) : null;
   const monthly = days && price > 0 ? (profit / price) * (30 / Math.max(days, 1)) : null;
-  return { price, profit, days, monthly };
+  // 2026-12-17：お金の働き（バッジと同じ recoveryCalc）。目安が分からないカードは PLAN_UNKNOWN_DAYS 日として計算
+  const rec = recoveryCalc(card, days == null ? PLAN_UNKNOWN_DAYS : days);
+  return { price, profit, days, monthly, rec };
 }
 
 function buildTodayPlan(remaining) {
@@ -3396,6 +3443,8 @@ function buildTodayPlan(remaining) {
     // 2026-12-03：本体が出品していてもカートを取っていなければ外さない（planAmazonBlocks）。カートなしは売れにくいので外す。
     if (planAmazonBlocks(card.qs)) return;
     if (card.qs && card.qs.buybox === "なし") return;
+    // 2026-12-17：バッジが × のもの（2割引きでもいつもの仕入れに届かない）は、利益額が大きくてもお金が止まるので入れない
+    if (!f.rec || f.rec.level === "ng") return;
     // 2026-11-26：様子見中（仕入れたばかりで売れ行き待ち）のASINもプランに入れない
     if (card.watch_until) return;
     const tier = card.priority ? 0 : card.thin_fast ? 1 : 2;
@@ -3403,7 +3452,7 @@ function buildTodayPlan(remaining) {
   }));
   // 2026-12-03：枠（優先→薄利→通常）の順に埋めるのをやめ、1枚ごとの点数で選ぶ。
   //   ユーザーの考え：比率で分けたいのではなく、利益（薄利にしない）と回転（在庫を抱え込まない）のバランスをとりたい。月30万が目標。
-  //   点数＝差益 × 回転の割引 × 当たりやすさ（planScore）。プラン全体の平均の売れる目安は PLAN_AVG_DAYS_MAX 日以内に保つ。
+  //   点数は planScore（2026-12-17からお金の働き×手残り）。プラン全体の平均の売れる目安は PLAN_AVG_DAYS_MAX 日以内に保つ。
   //   12/3時点では通常カードにも「15日以内に売れて差益が大きい」ものが多い（通常92枚中43枚）のに、
   //   優先3〜4枚で目標に届いてしまい通常は一度もプランに入っていなかった。
   cands.forEach(c => { c.score = planScore(c); });
@@ -3437,18 +3486,14 @@ function buildTodayPlan(remaining) {
   return { picks, spare, sum, poolSize: cands.length };
 }
 
-// 2026-12-03：1枚ごとの点数。差益（手元に残る金額。小さいと伸びない＝薄利に偏らない）×
-//   回転の割引（売れる目安 PLAN_FAST_DAYS 日以内は1、遅いほど下げる：30日で約1/2・60日で約1/4）×
-//   当たりやすさ（優先は実際に買う割合が高いので少しだけ上げる。必ず先頭にはしない）。
-//   売れる目安が分からないカード（優先だけ入る）は PLAN_UNKNOWN_DAYS 日として扱う。
+// 2026-12-03：1枚ごとの点数（2026-12-17に作り直し）。売れる目安が分からないカード（優先だけ入る）は PLAN_UNKNOWN_DAYS 日として扱う。
 function planDaysForAvg(c) { return c.days == null ? PLAN_UNKNOWN_DAYS : c.days; }
-//   試算で、差益だけだと仕入れ値1.3万〜2万円台の高額商品ばかりが上に来た（資金が寝る＝在庫を抱え込む）ため、
-//   差益を √仕入れ値 で割って資金の重さも割り引く（差益の大きさと資金効率の中間）。
 function planScore(c) {
-  const d = planDaysForAvg(c);
-  const speed = d <= PLAN_FAST_DAYS ? 1 : PLAN_FAST_DAYS / d;
+  // 2026-12-17：お金の働き（速さと薄さのバランス）と手残りの額を半々で見る。率の高さは見ない。
+  //   値引きしないと届かないもの（💬）は、交渉が通らないこともあるので下げる。
   const boost = c.tier === 0 ? PLAN_PRIORITY_BOOST : 1;
-  return Math.max(0, c.profit) / Math.sqrt(Math.max(c.price, 1)) * speed * boost;
+  const nego = c.rec.level === "nego" ? PLAN_NEGO_DISCOUNT : 1;
+  return Math.sqrt(Math.max(0, c.rec.power) * Math.max(0, c.rec.net)) * boost * nego;
 }
 
 // 2026-12-03：プランの枠の内訳（例「⭐4・通常2・🔄1」）
@@ -3614,7 +3659,7 @@ function dashPlanHtml(m) {
             <span>差益 <b>${dashYen(c.profit)}</b></span>
             <span>仕入 ${dashYen(c.price)}</span>
             <span>${c.days != null ? (c.tier === 1 ? `<b>約${c.days}日</b>で売れる見込み` : `約${c.days}日`) : "目安不明"}</span>
-            <span>${c.monthly != null ? `月利回り <b>${Math.round(c.monthly * 100)}%</b>` : ""}</span>
+            <span>${c.rec.level === "nego" ? `💬 <b>${dashYen(c.rec.target)}以下</b>なら買い` : `お金の働き <b>${c.rec.times.toFixed(1)}倍</b>`}</span>
           </span>
         </button>
       </li>`;
@@ -3636,7 +3681,7 @@ function dashPlanHtml(m) {
         <ol class="dash-plan">${plan.picks.map(row).join("")}</ol>
         ${plan.spare.length ? `<div class="dash-plan-spare-head">精査で落ちたときの予備</div><ol class="dash-plan is-spare">${plan.spare.map(row).join("")}</ol>` : ""}`
       : `<p class="dash-callout">条件に合うカードがいまはありません（売れる目安${PLAN_MAX_DAYS}日以内・月利回り${Math.round(PLAN_MIN_MONTHLY * 100)}%以上・差益${PLAN_MIN_PROFIT}円以上）。</p>`}
-      <p class="dash-sub">タップでそのカードを開きます。利益と回転のバランスで選んでいます：点数＝差益×回転の割引（売れる目安${PLAN_FAST_DAYS}日以内は割引なし、30日で約半分）×当たりやすさ（⭐優先は少し上げる）の高い順。プラン全体の平均の売れる目安は${PLAN_AVG_DAYS_MAX}日以内に保ちます。🔄高回転・薄利は売れる目安${PLAN_THIN_MAX_DAYS}日以内だけ。売れる目安${PLAN_MAX_DAYS}日超・月利回り${Math.round(PLAN_MIN_MONTHLY * 100)}%未満は資金が寝るので外しています。Amazon本体がカートを取っている商品と、カートが無い商品も外しています（本体がいてもカートを取っていなければ入ります）。${(state.rtCards || []).length ? "" : "RTのカードは読み込みが終わると加わります。"}</p>
+      <p class="dash-sub">タップでそのカードを開きます。利益と回転のバランスで選んでいます：点数＝お金の働き（1万円を30日使って手元に残る額。いつもの仕入れ＝1.0倍）と手残りの額が大きい順で、⭐優先は少し上げ、💬値引きが要るものは下げます。利益率の低さでは外しません。プラン全体の平均の売れる目安は${PLAN_AVG_DAYS_MAX}日以内に保ちます。🔄高回転・薄利は売れる目安${PLAN_THIN_MAX_DAYS}日以内だけ。売れる目安${PLAN_MAX_DAYS}日超・月利回り${Math.round(PLAN_MIN_MONTHLY * 100)}%未満は資金が寝るので外しています。Amazon本体がカートを取っている商品と、カートが無い商品も外しています（本体がいてもカートを取っていなければ入ります）。${(state.rtCards || []).length ? "" : "RTのカードは読み込みが終わると加わります。"}</p>
     </section>`;
 }
 
