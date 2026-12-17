@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         フリマウォッチ タイムライン 検知ロガー
 // @namespace    http://tampermonkey.net/
-// @version      3.5
-// @description  商品ページ・公式商品ページを別タブで開く＆モノトレーサーボタン追加＆マッチした行をASIN・型番・実利益率付きでローカルサーバーに無条件でログ記録＆1時間ごとに自動リロード＆登録元タグ(プレミアム/既存リピート/通常)をmemoから抽出して送信(2026-11-12・アカウント統合対応)＆商品カテゴリ(categoryName1/2/3)も送信(2026-11-13・ガンプラ/トレカ等の誤マッチ判定精度向上)＆停止検知用ハートビート送信(2026-11-17)
+// @version      3.6
+// @description  商品ページ・公式商品ページを別タブで開く＆モノトレーサーボタン追加＆マッチした行をASIN・型番・実利益率付きでローカルサーバーに無条件でログ記録＆1時間ごとに自動リロード＆登録元タグ(プレミアム/既存リピート/通常)をmemoから抽出して送信(2026-11-12・アカウント統合対応)＆商品カテゴリ(categoryName1/2/3)も送信(2026-11-13・ガンプラ/トレカ等の誤マッチ判定精度向上)＆停止検知用ハートビート送信(2026-11-17)＆出品ごとに記録(2026-12-17)
 // @match        https://www.furimawatch.net/*
 // @grant        none
 // @updateURL    https://raw.githubusercontent.com/tomo3104/amacari-app/main/userscripts/furimawatch_highlight.user.js
@@ -30,6 +30,11 @@
 // 無期限に肥大化し続けていた。ミニノート側でChromeのストレージ容量不足（Tampermonkey
 // の拡張機能ストレージ警告）が発生したため、各エントリに記録時刻を持たせ、
 // 読み込み時に7日以上前のエントリを間引くよう変更した（値の形式が数値→{p,t}に変更）。
+//
+// 2026-12-17修正（v3.6）：商品の番号として送っていた tr.watchid は「登録（アラート）の番号」だった。
+// 受け側（furima-tools/server.py）は同じ番号の2件目以降を新しいカードにしないため、1つの型番につき
+// 最初の1出品しかAmacariに出ていなかった。→「出品URLのID_ASIN」を送る（makeItemKey）。
+// カードが増えるので、規格名・汎用語の型番と「型番の直後が 用・対応」の出品は送らない（isNoise）。
 (function () {
     'use strict';
 
@@ -85,6 +90,59 @@
         try { localStorage.setItem(LS_KEY, JSON.stringify(cache)); } catch (e) { /* noop */ }
     }
 
+    // 規格名・汎用語で、別物ばかり拾う型番（cleanup_list.py の型番ルールに当たる登録＋却下「型番の偶然一致」等）。
+    // フリマウォッチ側の登録は残っているので、ここで止める。仕入れ実績のある型番は入れない。
+    const NOISE_MODELS = new Set(`
+        7COLORS 9124B A1306 AK-69 AL-300 ATK68 BD-RXL100GB BK1179 BLUETOOTH2.0 BLUETOOTH4.0 BLUETOOTH5.49
+        BT2301 CD732 EFA10EL EFA13EL EFA22EL EFA25EL22 EFD12ED EFD12EL EFD12EN EFD15ED11E EFD15ED11EE17
+        EFD15EL11EE17 EFD15EL12 EFD15EL12E EFD15EL12E17 EFD15EN12 EFD21EL EFD21EN EFD23EL EFD25EL20E
+        EFD25EL20H EFD25EN20H EFG15EL11E EFG25EL19H FCL30EX-N/28 FCL30EXD FCL32N/30 FCL32W/30 FDL13EX-L
+        FDL13EX-N FDL13EXDF3 FDL13EXLF3 FDL13EXN FDL18EX FDL18EX-L FDL18EX-N FDL18EXLF3 FDL27EX FDL27EX-D
+        FDL27EXDF3 FDL27EXL FDL27EXNF3 FHC20ENW/2 FHC27EL/2 FHC27ENW/2 FHC34ECW/2 FHC34ELH FHD100ECWH
+        FHD100ECWL FHD100EL FHD100ELL FHD100ELLF3 FHD100ENWH FHD40ECWH FHD40ECWL FHD40EL FHD40ELH FHD40ELL
+        FHD40ELW FHD40ENW FHD40ENWH FHD70ECW FHD70ECWH FHD70ELH FHD70ELL FHD70ELW FHD70ENWH FHD85ECWH
+        FHD85ELH FHD85ELL FHD85ELW FHD85ENWH FHF24SELF3 FHF24SENF3 FHF24SEW FHF32EX-D-H FHF32EX-L-H FHF32EXD
+        FHF32EXN FHF32EXNH FHF54SELF3 FHF54SEN FHP105EWW FHP23ELF3 FHP23ENF3 FHP23EWF3 FHP32EN FHP45EL
+        FHP45ELF3 FHP45EWF3 FHP45EWWF3 FHT16EX-N FHT16EXLF3 FHT16EXNF3 FHT24EX-L FHT24EX-LF3 FHT24EXLF3
+        FHT24EXN FHT32EX-L FHT32EX-LF3 FHT32EX-N FHT32EX-WW FHT32EXWWF3 FHT42EXL FHT42EXLF3 FHT42EXN
+        FHT42EXNF3 FHT42EXW FHT42EXWF3 FHT42EXWWF3 FL10SS FL15SS FL20SBL FL20SBLKF3 FL20SS-ENW FL20SS-N/18
+        FL20SS.D/18 FL20SSECW18H2KF FL20SSECW18HF3 FL20SSECW18X2K FL20SSECW18X2KF FL20SSECW18XF22K
+        FL20SSEL18HF32K FL20SSEL18MCF32K FL20SSENW18H2KF FL20SSENW18HF2 FL20SSEXD18LF32T FL30SBL FL30SD
+        FL30SEX-DF3 FL30W FL32S FL32SD FL32SN FL32SPO FL32SW.25 FL40SEX-L-HG FL40SN-SDL FL40SS
+        FL40SS.EX-N/37 FL40SSECW37 FL40SSECW37F3 FL40SSECW37F32K FL40SSENW37F3 FL40SSENW37H FL40SSENW37HF3
+        FL40SSN37 FL40SSN37R FL40SSW37 FL40SVI FLR40S-EX-LM-H FLR40SEDMX36HF32K FLR40SENMX36HF32K
+        FLR40SN/M-X FLR40SNM36 FLR40SS FLR40SSE FLR40SW/M FLR40SWMX36 FML13EX-L FML13EX-NF3 FML18EX
+        FML18EXDF3 FML18EXNF3 FML27EXDF3 FML27EXLF3 FML27EXNF3 FML36EX-L FML36EX-N FML36EXN FML55EXNF3
+        FPL13EX-L FPL13EXLF3 FPL18EXLF3 FPL27EX-D FPL27EX-N FPL27EXLF3 FPL27EXN FPL28EX-D FPL28EXLF3
+        FPL28EXNF3 FPL36EX FPL36EX-N FPL36EXDF3 FPL36EXLF3 FPL36EXN FPL36EXNF3 FPL55EXDF3 FPL55EXLF3
+        FPL55EXN FPL55EXNF3 FWL13EX-L FWL18EX-L FWL18EX-N FWL27EX-L FWL27EX-N FWL27EXL FWL36EX-N HF1000X
+        HF200X HF250X HF300X HF400X HF40X HF700X INFINITY16 LDA1N-H LDA3L-G LDA6D-G-E17 LDG12D-G LDG12L-G
+        LDG1N-H-E17 LDG3L LDG6N-G LDG8L-G LDT1L-H-E12 LDT1N-H-E12 LDT6D-G-E17 LDT7D-G LDT7L-G LS330 MF2-DD
+        MF2-HD MK-1000 NT130 PC-9821 PD140W PD67W R100RS RIDE2 SDV11-030 SE44J SP-06 THF22R THF29R TT-02B
+        TYPE6 UHF20 WINDOWS10PRO Z0228
+    `.trim().split(/\s+/));
+
+    function isNoise(model, name) {
+        const m = (model || '').trim().toUpperCase();
+        if (!m) return false;
+        if (NOISE_MODELS.has(m)) return true;
+        // 「EPS-23ES用」「CN-R330D 対応 バックカメラ」＝その型番で使う別の商品。
+        // 「型番 未使用」の「用」を拾わないよう、型番の直後だけを見る。
+        const n = (name || '').normalize('NFKC').toUpperCase();
+        const esc = m.normalize('NFKC').replace(/[.*+?^${}()|[\]\\\/]/g, '\\$&');
+        return new RegExp(esc + '\\s*(用|対応)').test(n);
+    }
+
+    // 出品ごとの番号。同じ出品が違うASINの登録にも当たることがあるので、ASINも付ける。
+    function makeItemKey(tr, asin, model) {
+        const path = String(tr.item.itemUrl || '').split(/[?#]/)[0].replace(/\/+$/, '');
+        const m = path.match(/\/item\/([A-Za-z0-9]+)/);
+        const id = (m && m[1]) || path.split('/').pop() || tr.item.itemid || tr.item.iid || tr.watchid;
+        return id ? id + '_' + (asin || model || '') : '';
+    }
+
+    const inFlight = new Set(); // 送信中（画面の変化のたびに走査するため、同じ出品を重ねて送らない）
+
     // ========== マッチした行を無条件でローカルサーバーへログ記録 ==========
     function sendHit(row, frimPrice, limitPrice) {
         try {
@@ -92,17 +150,25 @@
             const tr = scope && scope.timelineRow;
             if (!tr || !tr.item) return;
 
-            const itemid = tr.watchid || tr.item.iid;
-            if (!itemid) return;
-
-            const cache = getNotifiedCache();
-            if (cache[itemid] && cache[itemid].p === frimPrice) return; // このブラウザでは価格変化なし→送信スキップ（サーバー側でも最終判定する）
-
             const querySource = (tr.query && (tr.query.name || tr.query.memo)) || '';
             const asinMatch = querySource.match(/\bB0[A-Z0-9]{8}\b/) || querySource.match(/\b[A-Z0-9]{10}\b/);
             // 2026-09-16追加：登録時のアラート名は「型番 ASIN pmax」の空白区切り形式
             // （export_frima.pyのmake_premium_row参照）のため、先頭トークンが型番になる。
             const model = (querySource.trim().split(/\s+/)[0]) || '';
+            if (isNoise(model, tr.item.name)) return;
+
+            const itemid = makeItemKey(tr, asinMatch ? asinMatch[0] : '', model);
+            if (!itemid || inFlight.has(itemid)) return;
+            const cache = getNotifiedCache();
+            if (cache[itemid] && cache[itemid].p === frimPrice) return; // このブラウザでは価格変化なし→送信スキップ（サーバー側でも最終判定する）
+            // v3.5以前に登録の番号で送った分（同じ値段）は送信済みとして引き継ぐ＝切り替え直後に同じカードを2枚作らない
+            const old = !cache[itemid] && tr.watchid && cache[tr.watchid];
+            if (old && old.p === frimPrice) {
+                cache[itemid] = old;
+                delete cache[tr.watchid];
+                setNotifiedCache(cache);
+                return;
+            }
 
             // 2026-11-07追加：登録CSVのmemo欄（export_frima.py/サルベージCSV共通）には
             // 「Amazon:○○円」と、必要利益率を引く前の純粋な損益分岐点「損益分岐点:○○円」が
@@ -149,14 +215,21 @@
                 category3:   tr.item.categoryName3 || '',
             };
 
+            inFlight.add(itemid);
             fetch(SERVER_URL, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(payload),
-            }).then(() => {
-                cache[itemid] = { p: frimPrice, t: Date.now() };
-                setNotifiedCache(cache);
-            }).catch(() => { /* ローカルサーバー未起動時は無視 */ });
+            }).then(res => {
+                if (!res.ok) throw new Error('HTTP ' + res.status); // 書けていないので送信済みにしない
+                const latest = getNotifiedCache(); // 同時に送った他の出品の記録を消さないよう読み直す
+                latest[itemid] = { p: frimPrice, t: Date.now() };
+                setNotifiedCache(latest);
+                inFlight.delete(itemid);
+            }).catch(() => {
+                // サーバー未起動・書き込み失敗：1分あけて、次の走査（遅くとも1時間ごとの再読込）で送り直す
+                setTimeout(() => inFlight.delete(itemid), 60 * 1000);
+            });
         } catch (err) {
             console.error('フリマ通知送信エラー:', err);
         }
