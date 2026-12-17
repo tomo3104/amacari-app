@@ -1288,3 +1288,6 @@ body {
 .stock-price { font-size: 14px; margin-top: 3px; }
 .stock-price span { font-size: 12px; margin-left: 4px; }
 .stock-price .dash-up { color: #1e6b35; font-weight: 700; }
+
+/* 2026-12-17：セット品の計算のしかた（1個あたり） */
+.set-note { margin: 6px 0 4px; padding: 5px 8px; border-radius: 6px; background: #fff4d6; color: #6b4a00; font-size: 12px; line-height: 1.4; }

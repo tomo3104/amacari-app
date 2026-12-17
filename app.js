@@ -747,10 +747,23 @@ function cartPriceFresh(q) {
   const t = qsAtMs(q);
   return t != null && Date.now() - t <= CART_PRICE_MAX_AGE_H * 3600 * 1000;
 }
+// 2026-12-17：セット品（server.pyが商品名の先頭に付ける【n個セット】）の個数。pmax・Amazon価格は1個分なので、
+// 仕入れ値も1個あたりに直して比べる（合計額のまま比べて、良いセット品が「D 見送り」になっていた）。
+// フリマのカードには印が付かない（出品者が書いた【2個セット】を拾わないよう、hits由来だけを見る）。
+function setQty(card) {
+  if (!card || card.kind === "furima" || card._noSet) return 1;
+  const m = String(card.name || "").match(/^【(\d+)個セット】/);
+  return m ? Math.max(1, Number(m[1])) : 1;
+}
+function unitPrice(card) { return Number(card.mercari_price) / setQty(card); }
+function setNoteHtml(card) {
+  const n = setQty(card);
+  return n > 1 ? `<div class="set-note">📦 ${n}個セット：1個 ${formatYen(Math.round(unitPrice(card)))} で計算（利益・ランクは1個あたり）。Amazon側が1個売りか確認</div>` : "";
+}
 function cartProfit(card) {
   const q = card.qs;
   if (!q || !(Number(q.buybox_price) > 0) || !cartPriceFresh(q)) return null;
-  const amazon = Number(card.amazon_price), pmax = Number(card.pmax), price = Number(card.mercari_price);
+  const amazon = Number(card.amazon_price), pmax = Number(card.pmax), price = unitPrice(card);
   if (!(amazon > 0) || !Number.isFinite(pmax) || !Number.isFinite(price)) return null;
   const fee = amazon - pmax;
   return Math.round(Number(q.buybox_price) - fee - price);
@@ -758,7 +771,7 @@ function cartProfit(card) {
 function cartProfitHtml(card) {
   const cp = cartProfit(card);
   if (cp == null) return "";
-  const base = Number(card.pmax) - Number(card.mercari_price);
+  const base = Number(card.pmax) - unitPrice(card);
   if (Math.abs(cp - base) < 100) return ""; // ほぼ同じなら出さない
   const bad = cp < PLAN_MIN_PROFIT || cp < base * CART_PROFIT_WARN_RATIO;
   return `<br><span class="${bad ? "bb-bad" : "bb-good"}">💴 カート価格だと差益 ${formatYen(cp)}${cp < base ? `（${formatYen(base - cp)}少ない）` : ""}</span>`;
@@ -1001,12 +1014,13 @@ function buildCardEl(card) {
   const breakeven       = Number(card.pmax);
   const mercariPriceNum = Number(card.mercari_price);
   const amazonPriceNum  = Number(card.amazon_price);
+  const setN            = setQty(card); // セット品は利益・率を1個あたりで出す（価格・交渉額は出品の合計額のまま）
 
   function negotiationAt(ratio) {
     const negotiatedPrice = Number.isFinite(mercariPriceNum) ? Math.floor(mercariPriceNum * ratio) : null;
-    const profit = (Number.isFinite(breakeven) && negotiatedPrice !== null) ? breakeven - negotiatedPrice : null;
+    const profit = (Number.isFinite(breakeven) && negotiatedPrice !== null) ? Math.floor(breakeven - negotiatedPrice / setN) : null;
     const margin = (profit !== null && amazonPriceNum) ? Math.round((profit / amazonPriceNum * 100) * 10) / 10 : null;
-    const roi    = (profit !== null && negotiatedPrice) ? Math.round((profit / negotiatedPrice * 100) * 10) / 10 : null;
+    const roi    = (profit !== null && negotiatedPrice) ? Math.round((profit / (negotiatedPrice / setN) * 100) * 10) / 10 : null;
     return { negotiatedPrice, profit, margin, roi };
   }
 
@@ -1018,9 +1032,9 @@ function buildCardEl(card) {
   // real_margin/roiに最初から10%交渉後の想定利益が入っている。商品名の「[交渉次第]」
   // タグで交渉前提だと分かるので、利益額・実利益率・ROIは常に「損益分岐点-価格」の
   // 生の実態値を表示するよう、card側の値を使わずここで算出し直す。
-  const actualProfit = (Number.isFinite(breakeven) && Number.isFinite(mercariPriceNum)) ? breakeven - mercariPriceNum : null;
+  const actualProfit = (Number.isFinite(breakeven) && Number.isFinite(mercariPriceNum)) ? Math.floor(breakeven - mercariPriceNum / setN) : null;
   const actualMargin = (actualProfit !== null && amazonPriceNum) ? Math.round((actualProfit / amazonPriceNum * 100) * 10) / 10 : null;
-  const actualRoi    = (actualProfit !== null && mercariPriceNum) ? Math.round((actualProfit / mercariPriceNum * 100) * 10) / 10 : null;
+  const actualRoi    = (actualProfit !== null && mercariPriceNum) ? Math.round((actualProfit / (mercariPriceNum / setN) * 100) * 10) / 10 : null;
 
   const marginTargetText = (nego10.margin === null && nego20.margin === null) ? "" :
     `<span class="value-target">（1割:${formatPercent(nego10.margin)} ／ 2割:${formatPercent(nego20.margin)}）</span>`;
@@ -1058,6 +1072,7 @@ function buildCardEl(card) {
         <button class="link-btn link-report-model no-swipe" data-model="${escapeAttr(card.model)}" data-asin="${escapeAttr(card.asin)}" data-name="${escapeAttr(card.name)}" data-url="${escapeAttr(card.mercari_url)}">🚩型番通報</button>
         <button class="link-btn link-asin-fix no-swipe" data-row="${card.row}">ASIN修正</button>
       </div>
+      ${setNoteHtml(card)}
       ${buyVerdictHtml(card, actualProfit, amazonPriceNum)}
       ${formatQsLine(card)}
       <div class="card-highlight">
@@ -1069,13 +1084,13 @@ function buildCardEl(card) {
           <span class="label">ROI</span>
           <span class="value">${formatPercent(actualRoi)}${roiTargetText}</span>
         </div>
-        ${formatKakeBox(card.amazon_price, card.mercari_price)}
+        ${formatKakeBox(card.amazon_price, unitPrice(card))}
       </div>
       <div class="card-grid">
         <div><span>Amazon価格</span><span class="price-val" data-price="${card.amazon_price}">${formatYen(card.amazon_price)}</span><button class="recheck-price-btn no-swipe" data-row="${card.row}" data-asin="${escapeAttr(card.asin)}" data-model="${escapeAttr(card.model)}" aria-label="価格を再調査">🔄</button></div>
         <div><span>価格</span>${formatYen(card.mercari_price)}</div>
         <div><span>損益分岐点</span>${formatYen(card.pmax)}</div>
-        <div><span>利益額</span>${formatYen(actualProfit)}</div>
+        <div><span>利益額${setN > 1 ? "（1個）" : ""}</span>${formatYen(actualProfit)}</div>
         <div class="card-grid-wide card-nego"><span>交渉</span>1割 ${formatYen(nego10.negotiatedPrice)}→利益${formatYen(nego10.profit)} ／ 2割 ${formatYen(nego20.negotiatedPrice)}→利益${formatYen(nego20.profit)}</div>
       </div>
       <details class="card-keepa">
@@ -1116,14 +1131,14 @@ const RECOVERY_THIN_MARGIN = 25; // 利益率がこれ未満の買い判定は�
 function recoveryKeepRate(totalDays) { return totalDays <= 30 ? 0.8 : totalDays <= 60 ? 0.67 : 0.6; }
 // 利益が0になる仕入れ値（カート価格の方が安ければそちら・納品代行込み）
 function recoveryTop(card) {
-  const pmax = Number(card.pmax), price = Number(card.mercari_price);
+  const pmax = Number(card.pmax), price = unitPrice(card);
   if (!(pmax > 0) || !(price > 0)) return null;
   const cp = cartProfit(card);
   const top = cp != null ? Math.min(pmax, cp + price) : pmax;
   return top - (card.qs && card.qs.large ? PLAN_OUTSOURCE_FEE_LARGE : PLAN_OUTSOURCE_FEE);
 }
 function recoveryCalc(card, days) {
-  const top = recoveryTop(card), price = Number(card.mercari_price);
+  const top = recoveryTop(card), price = unitPrice(card);
   if (top == null || days == null || !Number.isFinite(Number(days))) return null;
   const total = RECOVERY_LEAD_DAYS + Number(days);
   const keep = recoveryKeepRate(total);
@@ -1138,7 +1153,8 @@ function recoveryCalc(card, days) {
     : target >= price * (1 - RECOVERY_NEGO_MAX) ? "nego" : "ng";
   const times = power / RECOVERY_AVG;
   const rank = level === "great" ? (times >= RECOVERY_S_TIMES && net >= RECOVERY_NET_S ? "S" : "A") : level === "ok" ? "B" : level === "nego" ? "C" : "D";
-  return { net, power, total, target, level, times, rank };
+  // target は出品の合計額（セット品は1個あたり×個数）で返す
+  return { net, power, total, target: target * setQty(card), level, times, rank };
 }
 function recoveryTimesText(r) {
   return r.net <= 0 ? "手残りなし" : `いつもの${r.times.toFixed(1)}倍`;
@@ -1267,7 +1283,7 @@ function buildFurimaCardEl(card) {
   }
 
   // 2026-12-17：AR/RTと同じランク（S〜D）と販売数。フリマのカードは損益分岐点・価格の項目名が違うので合わせる
-  const fRankCard = { ...card, pmax: fBreakeven, mercari_price: fPriceNum };
+  const fRankCard = { ...card, pmax: fBreakeven, mercari_price: fPriceNum, _noSet: true };
   const rankHtml = card.asin && fBreakeven > 0 && fPriceNum > 0
     ? buyVerdictHtml(fRankCard, fBreakeven - fPriceNum, fAmazonPrice) + formatQsLine(fRankCard) : "";
 
@@ -1325,7 +1341,7 @@ function recalcWithNewPrice(card, newPrice) {
   // Amazon価格が変わった分はそのまま1:1でpmaxに反映される（旧×0.85は不要）。
   // diffがそのまま実利益額になるため、real_profit/real_marginの補正も不要。
   const pmax = Math.round(Number(card.pmax) + (newPrice - Number(card.amazon_price)));
-  const mercariPrice = Number(card.mercari_price);
+  const mercariPrice = unitPrice(card); // セット品は1個あたり
   const diff = Math.round(pmax - mercariPrice);
   const roi = mercariPrice ? Math.round(diff / mercariPrice * 1000) / 10 : 0;
   const margin = newPrice ? Math.round(diff / newPrice * 1000) / 10 : 0;
@@ -2005,7 +2021,7 @@ async function watchCard(card, source) {
   try {
     const res = await gasPost("watch", {
       row: card.row, asin: card.asin, url: card.mercari_url,
-      name: card.name, price, diff: Number(card.pmax) - price, image_url: card.image_url || "",
+      name: card.name, price, diff: Number(card.pmax) * setQty(card) - price, image_url: card.image_url || "",
     });
     const r = await res.json();
     if (!r.ok) throw new Error(r.error || "保存に失敗しました");
@@ -2443,7 +2459,7 @@ function negoPanelHtml(item, buyAttr, skipAttr) {
   return `
     <div class="keep-nego">
       <div>交渉なし・この値段（${formatYen(item.mercari_price)}）のままでも：<b>差益 ${formatYen(archiveProfit(item))}</b> ／ 実利益率 ${formatPercent(archiveMargin(item))} ／ ROI ${formatPercent(archiveRoi(item))}</div>
-      ${item.qs ? buyVerdictHtml(item, Number(item.pmax) - Number(item.mercari_price), Number(item.amazon_price)) : ""}
+      ${item.qs ? buyVerdictHtml(item, Math.floor(Number(item.pmax) - unitPrice(item)), Number(item.amazon_price)) : ""}
       <div class="keep-nego-sub">出品ページで今の値段を確かめてから決めてください。見送ると、値下げされたときにまたカードに出ます。</div>
       <div class="keep-nego-actions">
         <button ${buyAttr}>この値段で買う</button>
@@ -2462,19 +2478,31 @@ function dropArchiveItem(key) {
 }
 // 2026-12-14：仕入候補の差益は売上管理シートの単利益と同じ式（Code.gs attachEstimatedProfit_：
 //   72時間以内のカート価格・SP-APIの手数料・納品代行の外注費を引く）。無い古い応答はヒット時の diff。
+// 2026-12-17：セット品は n個ぶんの合計で出す。GASの est_profit は「1個の売値−手数料−納品代行−セットの合計仕入れ値」
+//   なので、仕入れ値を足し戻して1個の手取りにし、n倍してから引く。ヒット時の diff は1個あたり。
 function archiveProfit(item) {
-  return item.est_profit != null ? Number(item.est_profit) : (Number(item.diff) || 0);
+  const n = setQty(item), buy = Number(item.mercari_price);
+  if (item.est_profit == null) return (Number(item.diff) || 0) * n;
+  return n > 1 ? (Number(item.est_profit) + buy) * n - buy : Number(item.est_profit);
 }
-function archiveMargin(item) { return item.est_profit != null ? item.est_margin : item.real_margin; }
-function archiveRoi(item) { return item.est_profit != null ? item.est_roi : item.roi; }
+function archiveMargin(item) {
+  if (item.est_profit == null) return item.real_margin;
+  const n = setQty(item), sell = item.est_basis && Number(item.est_basis.sell);
+  return n > 1 && sell ? Math.round(archiveProfit(item) / (sell * n) * 1000) / 10 : item.est_margin;
+}
+function archiveRoi(item) {
+  const n = setQty(item), buy = Number(item.mercari_price);
+  if (n > 1 && buy) return Math.round(archiveProfit(item) / buy * 1000) / 10;
+  return item.est_profit != null ? item.est_roi : item.roi;
+}
 // ヒット時の差益と100円以上違うときだけ、何で変わったかを小さく添える
 function archiveProfitNote(item) {
   const b = item.est_basis;
   if (item.est_profit == null || !b) return "";
-  const hitDiff = Number(item.diff) || 0;
-  if (Math.abs(hitDiff - Number(item.est_profit)) < 100) return "";
+  const n = setQty(item), hitDiff = (Number(item.diff) || 0) * n;
+  if (Math.abs(hitDiff - archiveProfit(item)) < 100) return "";
   const price = b.cart ? `カート${formatYen(b.sell)}（${shortDateTime(b.cart_at)}）` : `Amazon${formatYen(b.sell)}`;
-  return `<p class="archive-profit-note">ヒット時 ${formatYen(hitDiff)} → ${price}・納品代行${b.outsource}円${b.large ? "（大型）" : ""}込み</p>`;
+  return `<p class="archive-profit-note">ヒット時 ${formatYen(hitDiff)} → ${price}・納品代行${b.outsource}円${n > 1 ? `×${n}個` : ""}${b.large ? "（大型）" : ""}込み</p>`;
 }
 function archiveJudgeAction(item) {
   return item.kind === "furima" ? "furimaJudge" : item.kind === "desc" ? "descJudge" : "judge";
@@ -2494,7 +2522,7 @@ function archiveItemHtml(item) {
         <p class="name">${kindLabel ? `<span class="archive-kind">${kindLabel}</span> ` : ""}${escapeHtml(item.name)}</p>
         <p class="archive-money">
           <span class="archive-price">${formatYen(item.mercari_price)}</span>
-          <span class="archive-diff${diff >= 2000 ? " is-big" : ""}">差益 ${formatYen(diff)}</span>
+          <span class="archive-diff${diff >= 2000 ? " is-big" : ""}">差益 ${formatYen(diff)}${setQty(item) > 1 ? `（${setQty(item)}個分）` : ""}</span>
           <span class="archive-age${age != null && age >= 8 ? " is-old" : ""}">${archiveAgeLabel(age)}</span>
         </p>
         ${purchased ? "" : archiveProfitNote(item)}
@@ -3317,7 +3345,7 @@ function endPlanReview(completed) {
 const PLAN_EV_RATE_PRIORITY = 0.077;
 const PLAN_EV_RATE_NORMAL = 0.006;
 function planCardEv(card) {
-  const profit = Number(card.pmax) - Number(card.mercari_price);
+  const profit = Number(card.pmax) * setQty(card) - Number(card.mercari_price);
   if (!Number.isFinite(profit) || profit <= 0) return 0;
   return profit * (card.priority ? PLAN_EV_RATE_PRIORITY : PLAN_EV_RATE_NORMAL);
 }
@@ -3429,12 +3457,14 @@ function planNoteBought(key, profit, date) {
 function planCardFigures(card) {
   const price = Number(card.mercari_price);
   // カードの「利益額」と同じ（損益分岐点−価格）。2026-12-03：カート価格で計算した差益の方が少なければそちらを使う
-  const base = Number(card.pmax) - price;
+  // 2026-12-17：セット品は1個あたりで計算してから個数を掛ける（price・profit はその出品を買ったときの合計）
+  const n = setQty(card);
+  const base = Number(card.pmax) - price / n;
   const cp = cartProfit(card);
   // 2026-12-14：売上管理シートの単利益に合わせて納品代行の外注費＋送料も引く
   //   （標準71円・大型1,030円。大型は販売数係のFBA手数料で判定、未取得なら標準）
   const outsource = card.qs && card.qs.large ? PLAN_OUTSOURCE_FEE_LARGE : PLAN_OUTSOURCE_FEE;
-  const profit = (cp != null && cp < base ? cp : base) - outsource;
+  const profit = Math.round(((cp != null && cp < base ? cp : base) - outsource) * n);
   const days = card.qs && card.qs.status === "ok" && card.qs.days != null ? Number(card.qs.days) : null;
   const monthly = days && price > 0 ? (profit / price) * (30 / Math.max(days, 1)) : null;
   // 2026-12-17：お金の働き（バッジと同じ recoveryCalc）。目安が分からないカードは PLAN_UNKNOWN_DAYS 日として計算
