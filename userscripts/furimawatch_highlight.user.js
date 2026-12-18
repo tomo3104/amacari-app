@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         フリマウォッチ タイムライン 検知ロガー
 // @namespace    http://tampermonkey.net/
-// @version      3.6
+// @version      3.7
 // @description  商品ページ・公式商品ページを別タブで開く＆モノトレーサーボタン追加＆マッチした行をASIN・型番・実利益率付きでローカルサーバーに無条件でログ記録＆1時間ごとに自動リロード＆登録元タグ(プレミアム/既存リピート/通常)をmemoから抽出して送信(2026-11-12・アカウント統合対応)＆商品カテゴリ(categoryName1/2/3)も送信(2026-11-13・ガンプラ/トレカ等の誤マッチ判定精度向上)＆停止検知用ハートビート送信(2026-11-17)＆出品ごとに記録(2026-12-17)
 // @match        https://www.furimawatch.net/*
 // @grant        none
@@ -92,6 +92,7 @@
 
     // 規格名・汎用語で、別物ばかり拾う型番（cleanup_list.py の型番ルールに当たる登録＋却下「型番の偶然一致」等）。
     // フリマウォッチ側の登録は残っているので、ここで止める。仕入れ実績のある型番は入れない。
+    // 2026-12-18追加（v3.7）：PSA10（ポケカのオリパ）・LC3117（互換インク）・MINI8（チェキ）・SAKURA2026（スタバのボトル）
     const NOISE_MODELS = new Set(`
         7COLORS 9124B A1306 AK-69 AL-300 ATK68 BD-RXL100GB BK1179 BLUETOOTH2.0 BLUETOOTH4.0 BLUETOOTH5.49
         BT2301 CD732 EFA10EL EFA13EL EFA22EL EFA25EL22 EFD12ED EFD12EL EFD12EN EFD15ED11E EFD15ED11EE17
@@ -120,6 +121,7 @@
         LDG1N-H-E17 LDG3L LDG6N-G LDG8L-G LDT1L-H-E12 LDT1N-H-E12 LDT6D-G-E17 LDT7D-G LDT7L-G LS330 MF2-DD
         MF2-HD MK-1000 NT130 PC-9821 PD140W PD67W R100RS RIDE2 SDV11-030 SE44J SP-06 THF22R THF29R TT-02B
         TYPE6 UHF20 WINDOWS10PRO Z0228
+        PSA10 LC3117 MINI8 SAKURA2026
     `.trim().split(/\s+/));
 
     function isNoise(model, name) {
