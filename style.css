@@ -387,6 +387,11 @@ body {
 .buy-verdict.v-nego { background: #eff6ff; color: #1e40af; border: 2px solid #60a5fa; }
 .buy-verdict.v-maybe { background: #fefce8; color: #854d0e; border: 1px solid #fde047; }
 .buy-verdict.v-ng { background: #fef2f2; color: #991b1b; border: 1px solid #fca5a5; }
+/* 2026-12-18：品切れぎみ（紫・調べる価値あり）とカートなし（灰色・売れにくい）を見分けやすく */
+.buy-verdict.v-scarce { background: #f3e8ff; color: #6b21a8; border: 3px solid #a855f7; }
+.v-scarce .bv-rank { background: #7e22ce; }
+.buy-verdict.v-nocart { background: #f1f5f9; color: #475569; border: 1px solid #cbd5e1; }
+.v-nocart .bv-rank { background: #cbd5e1; }
 
 .keepa-graph-wrap {
   position: relative;
@@ -565,7 +570,7 @@ body {
 .archive-added { font-size: 12px; color: #2f6fb3; margin: 2px 0 0; }
 .archive-profit-note { font-size: 11px; color: #8a5a00; margin: 2px 0 0; }
 .qs-large { color: #b3261e; font-weight: 700; }
-.bb-mid { color: #8a5a00; font-weight: 700; }
+.bb-scarce { color: #7e22ce; font-weight: 700; }
 .sales-ok { color: #1e7d32; font-weight: 700; }
 .sales-ng { color: #b3261e; font-weight: 700; }
 .sales-exempt { color: #6b6a66; font-weight: 700; }

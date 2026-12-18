@@ -798,7 +798,7 @@ function buyboxHtml(q) {
   if (bb === "Amazon本体") { note = "（本体がカート）"; cls = "bb-bad"; }
   // 2026-12-14：新品が売れているのにカートなし＝手ごろな新品の出品が無い（品切れぎみ）こともある
   //   （B0167QVAUE ICF-P36：新品は自己発送2人の26,800円だけ、新品は月9〜13個・その値段で売れていた）
-  else if (bb === "なし" && Number(q.avg) >= CART_NONE_SELLING_MIN) { note = "（新品の出品が高値だけ・品切れぎみ。売れる値段はモノトレで確認）"; cls = "bb-mid"; }
+  else if (bb === "なし" && Number(q.avg) >= CART_NONE_SELLING_MIN) return `<br><span class="bb-scarce">🔍 品切れぎみ（新品は売れているのにカートが無い。売れる値段はモノトレで確認）</span>`;
   else if (bb === "なし") { note = "（出しても売れにくい）"; cls = "bb-bad"; }
   else if (bb === "自己発送") { note = "（FBAなら挑める）"; cls = "bb-good"; }
   else if (bb === "FBA" && q.amazon_seller) { note = "（本体はカート外）"; cls = "bb-good"; }
@@ -1173,8 +1173,9 @@ function buyVerdict(card, profit, amazonPrice) {
   // 2026-12-06：Amazon本体がカートを取っている／カートが無い商品はプランと同じく買い判定にしない
   if (q && q.buybox === "なし") {
     // 2026-12-14：新品が売れていれば「品切れぎみ」。利益はAmazon価格（自己発送の高値）次第なのでモノトレで売値を確かめる
-    if (Number(q.avg) >= CART_NONE_SELLING_MIN) return { cls: "v-maybe", label: "△ カートなし（品切れぎみ）", why: `新品は月${q.avg}個売れている・売れる値段をモノトレで確認・${pTxt}${mTxt}` };
-    return { cls: "v-maybe", label: "△ カートなし", why: `出しても売れにくい・${pTxt}${mTxt}` };
+    if (Number(q.avg) >= CART_NONE_SELLING_MIN) return { cls: "v-scarce", mark: "🔍", label: "品切れぎみ・要チェック", why: `新品は月${q.avg}個売れている・売れる値段をモノトレで確認・${pTxt}${mTxt}` };
+    // 2026-12-18：品切れぎみと見分けにくいという指摘で、こちらは灰色・品切れぎみは紫に分けた
+    return { cls: "v-nocart", mark: "🚫", label: "カートなし", why: `出しても売れにくい・${pTxt}${mTxt}` };
   }
   if (planAmazonBlocks(q)) return { cls: "v-maybe", label: "△ 本体がカート", why: `本体にカートを取られやすい・${pTxt}${mTxt}` };
   const r = recoveryCalc(card, days);
@@ -1194,7 +1195,7 @@ function buyVerdict(card, profit, amazonPrice) {
 function buyVerdictHtml(card, profit, amazonPrice) {
   const v = buyVerdict(card, profit, amazonPrice);
   if (!v) return "";
-  const rank = v.rank || (v.cls === "v-ng" ? "D" : "？");
+  const rank = v.rank || v.mark || (v.cls === "v-ng" ? "D" : "？");
   const label = v.label.replace(/^[×△] /, "");
   return `<div class="buy-verdict ${v.cls}"><i class="bv-rank">${rank}</i><div class="bv-text"><b>${label}</b><span>${escapeHtml(v.why)}</span></div></div>`;
 }
