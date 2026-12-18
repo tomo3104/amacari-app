@@ -172,6 +172,36 @@ function restorePosition() {
   } catch (_) {}
 }
 
+// 2026-12-19追加：当たりがほぼ出ないカードを山の後ろへ回す（隠さない）。
+// 根拠：12/16〜18に検知して手で判定した766枚のうち、本体がカート・カートなし（月3個未満）・売れる目安31日超・
+// 目安なし（あわせて323枚）は仕入れ対象0枚、残りの443枚から30枚。
+// 優先・高回転薄利・様子見中と、販売数を調べ中（qsなし）のカードは回さない。
+const LATE_DAYS_OVER = 30;
+function isLateCard(card) {
+  const q = card.qs;
+  if (!q || card.priority || card.thin_fast || card.watch_until) return false;
+  if (q.buybox === "Amazon本体") return true;
+  if (q.buybox === "なし" && !(Number(q.avg) >= CART_NONE_SELLING_MIN)) return true;
+  return q.days === null || q.days === undefined || Number(q.days) > LATE_DAYS_OVER;
+}
+function lateLast(cards) {
+  return cards.filter(c => !isLateCard(c)).concat(cards.filter(isLateCard));
+}
+// 前回の位置から再開したとき、先頭が後回し分でなければ、後回し分をもう一度いちばん後ろへそろえる
+function arrangeCards() {
+  state.cards = lateLast(state.cards);
+  restorePosition();
+  if (state.cards.length && !isLateCard(state.cards[0])) state.cards = lateLast(state.cards);
+}
+// 進み具合の横に出す残り枚数（例：（優先 残3・後回し 残12））
+function leftNote(cards, priorityLeft) {
+  const late = cards.filter(isLateCard).length;
+  const parts = [];
+  if (priorityLeft) parts.push(`優先 残${priorityLeft}`);
+  if (late) parts.push(isLateCard(cards[0]) ? `ここから後回し分 残${late}` : `後回し 残${late}`);
+  return parts.length ? `（${parts.join("・")}）` : "";
+}
+
 // ---------- データ取得 ----------
 
 // 2026-11-24追加：起動直後の読込（GASで数十秒〜1分）を待たずに済むよう、前回読み込んだ
@@ -227,7 +257,7 @@ async function loadCards() {
     state.cards = withoutJudged(cached.cards);
     state.skipStack = [];
     state.totalCount = state.cards.length;
-    restorePosition();
+    arrangeCards();
     renderStack();
     setCardsRefreshing(true);
     showingCache = true;
@@ -247,7 +277,7 @@ async function loadCards() {
     state.cards = withoutJudged(fresh);
     state.skipStack = [];
     state.totalCount = state.cards.length;
-    restorePosition();
+    arrangeCards();
     renderStack();
   } catch (e) {
     if (showingCache) {
@@ -543,7 +573,7 @@ async function loadFurimaCards() {
   els.furimaEmpty.style.display = "block";
   try {
     const data = await gasFetch("furimaCards", { account: state.furimaAccount || "" });
-    state.furimaCards = data.cards || [];
+    state.furimaCards = lateLast(data.cards || []);
     renderFurimaAccountOptions(data.accounts || []);
     state.furimaSkipStack = [];
     state.furimaTotalCount = state.furimaCards.length;
@@ -572,7 +602,7 @@ async function loadRtCards() {
   els.rtEmpty.style.display = "block";
   try {
     const data = await gasFetch("rtCards");
-    state.rtCards = data.cards || [];
+    state.rtCards = lateLast(data.cards || []);
     state.rtSkipStack = [];
     state.rtTotalCount = state.rtCards.length;
     renderRtStack();
@@ -622,7 +652,7 @@ function renderRtStack() {
   const done = Math.max(state.rtTotalCount - state.rtCards.length, 0);
   // 2026-11-20追加：RTタブにも優先精査（Code.gs getRtCards）
   const priorityLeft = state.rtCards.filter(c => c.priority).length;
-  els.rtProgressLabel.textContent = `${done} / ${state.rtTotalCount}` + (priorityLeft ? `（優先 残${priorityLeft}）` : "");
+  els.rtProgressLabel.textContent = `${done} / ${state.rtTotalCount}` + leftNote(state.rtCards, priorityLeft);
   updatePriorityBadge(priorityLeft, "rt-priority-badge", false);
   updatePriorityJumpBtn("rt-priority-jump-btn", state.rtCards, priorityLeft);
   if (state.rtCards.length === 0) {
@@ -673,7 +703,7 @@ function renderStack() {
   const done = Math.max(state.totalCount - state.cards.length, 0);
   // 2026-11-20追加：優先精査カードの残り件数も併記する
   const priorityLeft = state.cards.filter(c => c.priority).length;
-  els.progressLabel.textContent = `${done} / ${state.totalCount}` + (priorityLeft ? `（優先 残${priorityLeft}）` : "");
+  els.progressLabel.textContent = `${done} / ${state.totalCount}` + leftNote(state.cards, priorityLeft);
   updatePriorityBadge(priorityLeft);
   updatePriorityJumpBtn("priority-jump-btn", state.cards, priorityLeft);
 
@@ -1220,7 +1250,7 @@ function renderFurimaStack() {
   els.furimaStack.querySelectorAll(".card").forEach(c => c.remove());
 
   const done = Math.max(state.furimaTotalCount - state.furimaCards.length, 0);
-  els.furimaProgressLabel.textContent = `${done} / ${state.furimaTotalCount}`;
+  els.furimaProgressLabel.textContent = `${done} / ${state.furimaTotalCount}` + leftNote(state.furimaCards, 0);
 
   if (state.furimaCards.length === 0) {
     els.furimaEmpty.textContent = "判定待ちの商品はありません。お疲れさまでした。";
