@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         フリマウォッチ タイムライン 検知ロガー
 // @namespace    http://tampermonkey.net/
-// @version      3.7
+// @version      3.8
 // @description  商品ページ・公式商品ページを別タブで開く＆モノトレーサーボタン追加＆マッチした行をASIN・型番・実利益率付きでローカルサーバーに無条件でログ記録＆1時間ごとに自動リロード＆登録元タグ(プレミアム/既存リピート/通常)をmemoから抽出して送信(2026-11-12・アカウント統合対応)＆商品カテゴリ(categoryName1/2/3)も送信(2026-11-13・ガンプラ/トレカ等の誤マッチ判定精度向上)＆停止検知用ハートビート送信(2026-11-17)＆出品ごとに記録(2026-12-17)
 // @match        https://www.furimawatch.net/*
 // @grant        none
@@ -372,6 +372,14 @@
         });
         observer.observe(document.body, { childList: true, subtree: true });
 
+        // 2026-12-18 v3.8：1時間後のsetTimeoutを1回仕掛けるだけだと、それが飛んだとき
+        // （12/18朝、タイムラインは表示されたまま06:37〜11:13にリロードが起きなかった）
+        // 手で再読込するまで止まったままになる。1分おきに「読み込みから1時間たったか」を
+        // 時計で確かめ、止められていたタイマーが動き出した時点ですぐリロードする。
+        const loadedAt = Date.now();
+        setInterval(() => {
+            if (Date.now() - loadedAt >= AUTO_RELOAD_INTERVAL_MS) location.reload();
+        }, 60 * 1000);
         setTimeout(() => location.reload(), AUTO_RELOAD_INTERVAL_MS);
     }
 
