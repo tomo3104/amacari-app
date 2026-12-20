@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         QS販売数係（Amacari）
 // @namespace    amacari
-// @version      1.4
+// @version      1.5
 // @updateURL    https://raw.githubusercontent.com/tomo3104/amacari-app/main/userscripts/qs_sales_collector.user.js
 // @downloadURL  https://raw.githubusercontent.com/tomo3104/amacari-app/main/userscripts/qs_sales_collector.user.js
 // @description  精査待ちの商品のAmazonページを順に開き、クイックショップの「過去の販売数」を読み取ってAmacariに送る。専用タブでだけ動く。
@@ -149,6 +149,23 @@
     return 0;
   }
 
+  // v1.5（2026-12-21）：ページに載っているレビューが、どの種類（色・サイズ）に付いたものかを数える。
+  // 種類名のリンク先にその種類のASINが入っているので、それで見分ける。リンクの無いレビューは数えない。
+  function readReviews(asin) {
+    let n = 0, self = 0, last = "";
+    for (const rv of document.querySelectorAll('[data-hook="review"]')) {
+      const a = rv.querySelector('a[data-hook="format-strip"]');
+      const m = a && (a.getAttribute("href") || "").match(/\/(?:customer-reviews|product-reviews)\/([A-Z0-9]{10})/);
+      if (!m) continue;
+      n++;
+      if (m[1] !== asin) continue;
+      self++;
+      const d = ((rv.querySelector('[data-hook="review-date"]') || {}).textContent || "").match(/(\d{4})年(\d{1,2})月/);
+      if (d) { const ym = `${d[1]}/${d[2].padStart(2, "0")}`; if (ym > last) last = ym; }
+    }
+    return { rv_n: n, rv_self: self, rv_last: last };
+  }
+
   const isCaptcha = () => !!document.querySelector('form[action*="validateCaptcha"]') ||
     /ロボットではありません|文字を入力してください/.test(document.body.innerText.slice(0, 2000));
 
@@ -174,7 +191,7 @@
       return;
     }
     sessionStorage.removeItem(KEY_RETRY);
-    const payload = Object.assign({ asin, worker, status: data ? "ok" : "nodata", bought: readBought() }, data || {});
+    const payload = Object.assign({ asin, worker, status: data ? "ok" : "nodata", bought: readBought() }, readReviews(asin), data || {});
     try {
       await request("POST", "/qs/result", payload);
       if (data) stats.ok++; else stats.nodata++;

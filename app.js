@@ -791,6 +791,12 @@ function variationHtml(q) {
     const d = daysFor(Number(q.bought));
     out.push(`<span class="bb-good">🛍 この種類だけで過去1か月 <b>${Number(q.bought).toLocaleString()}点以上</b>購入${d === null ? "" : `・目安${d}日以内`}</span>`);
   }
+  // ページに載っているレビュー（8〜10件ほど）の内訳。件数が少ないので参考。全部この種類のときは、
+  // ほかの種類のレビューが別ページに分かれている商品（ラベルライター等）のことがあるので、割合の計算はしない
+  if (Number(q.v_total) > 1 && Number(q.rv_n) > 0) {
+    const n = Number(q.rv_n), me = Number(q.rv_self), est = Number(q.avg) * me / n;
+    out.push(`⭐ 掲載レビュー${n}件中 この種類<b>${me}件</b>${q.rv_last ? `（最新${q.rv_last}）` : ""}${me > 0 && me < n && est > 0 ? `→ 割合なら月約${est >= 10 ? Math.round(est) : est.toFixed(1)}個` : ""}`);
+  }
   if (Number(q.own_n) > 0) {
     out.push(`📒 自分の実績：${q.own_n}個販売${has(q.own_days) ? `・売れるまで中央${q.own_days}日` : ""}`);
   }
