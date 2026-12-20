@@ -738,7 +738,7 @@ function formatQsLine(card) {
   const q = card.qs;
   if (!q) return `<div class="qs-line qs-none">📦 販売数：取得中</div>`;
   if (q.status !== "ok" || q.avg === null || q.avg === undefined) {
-    return `<div class="qs-line qs-none">📦 販売数：クイックショップ表示なし</div>`;
+    return `<div class="qs-line qs-none">📦 販売数：クイックショップ表示なし${variationHtml(q)}</div>`;
   }
   const avg = Number(q.avg);
   const cls = avg < QS_RED_BELOW_ ? "qs-red" : avg >= QS_GREEN_FROM_ ? "qs-green" : "qs-mid";
@@ -758,7 +758,43 @@ function formatQsLine(card) {
   // 2026-12-14：大型（販売数係が記録したFBA手数料が550円以上・Code.gs attachQsSales_ の q.large）は
   //   納品代行の外注費330＋送料700円がかかる（標準は71円）。差益が薄い大型を避ける目安。
   const large = q.large ? `<br><span class="qs-large">🚚 大型：FBA手数料${formatYen(q.fba_fee)}＋納品代行${formatYen(PLAN_OUTSOURCE_FEE_LARGE)}（標準は71円）</span>` : "";
-  return `<div class="qs-line ${cls}">📦 新品 月平均 <b>${avg}</b>個${recent}${used}${sellers}${days}${buyboxHtml(q)}${large}</div>`;
+  return `<div class="qs-line ${cls}">📦 新品 月平均 <b>${avg}</b>個${recent}${used}${sellers}${days}${variationHtml(q)}${buyboxHtml(q)}${large}</div>`;
+}
+
+// 2026-12-21：バリエーションの判断材料（qs_sales S〜Z列）。月平均・売れる目安・S〜Dランクは色・サイズ全部の合計なので、
+// ①出品中の種類数で等分した時の目安 ②この種類の新品出品者の集まり具合 ③Amazonの「過去1か月で○点以上購入」（この種類だけ）
+// ④自分の販売実績 を添える。表示だけで、ランク・並び順・自動却下には使っていない。
+const VAR_OK_DAYS = 45; // 買いの上限日数（VERDICT と同じ考え）
+function variationHtml(q) {
+  const has = v => v !== null && v !== undefined;
+  const rivals = has(q.fba_sellers) ? Number(q.fba_sellers) + (q.amazon_seller ? 1 : 0)
+    : (has(q.new_sellers) ? Number(q.new_sellers) : null);
+  const daysFor = perMonth => (rivals === null || !(perMonth > 0)) ? null : Math.max(1, Math.round(30 * (rivals + 1) / perMonth));
+  const out = [];
+  if (Number(q.v_total) > 1) {
+    const live = Number(q.v_live);
+    if (live > 1 && Number(q.avg) > 0) {
+      const per = Number(q.avg) / live;
+      const d = daysFor(per);
+      const cls = d === null ? "" : d <= VAR_OK_DAYS ? "bb-good" : "bb-bad";
+      out.push(`🎨 販売数は${live}種類の合計 → 等分なら<b>月${per >= 10 ? Math.round(per) : per.toFixed(1)}個</b>${d === null ? "" : `・<span class="${cls}">目安${d > 365 ? "1年超" : `${d}日`}</span>`}`);
+    } else if (live === 1) {
+      out.push(`🎨 ${q.v_total}種類あるが、新品の出品があるのはこの種類だけ`);
+    } else {
+      out.push(`🎨 ${q.v_total}種類あり（販売数は全種類の合計）`);
+    }
+    if (live > 1 && has(q.v_mine) && Number(q.v_all) > 0) {
+      out.push(`👥 新品出品者 この種類${q.v_mine}人／全${q.v_all}人（多い順で${q.v_rank}番目）`);
+    }
+  }
+  if (Number(q.bought) > 0) {
+    const d = daysFor(Number(q.bought));
+    out.push(`<span class="bb-good">🛍 この種類だけで過去1か月 <b>${Number(q.bought).toLocaleString()}点以上</b>購入${d === null ? "" : `・目安${d}日以内`}</span>`);
+  }
+  if (Number(q.own_n) > 0) {
+    out.push(`📒 自分の実績：${q.own_n}個販売${has(q.own_days) ? `・売れるまで中央${q.own_days}日` : ""}`);
+  }
+  return out.map(x => `<br>${x}`).join("");
 }
 
 // 2026-12-03：カート価格で計算した差益。カードの差益はヒット時のAmazon価格（list.json）で出しているので、

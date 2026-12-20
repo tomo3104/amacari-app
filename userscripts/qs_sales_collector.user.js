@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         QS販売数係（Amacari）
 // @namespace    amacari
-// @version      1.3
+// @version      1.4
 // @updateURL    https://raw.githubusercontent.com/tomo3104/amacari-app/main/userscripts/qs_sales_collector.user.js
 // @downloadURL  https://raw.githubusercontent.com/tomo3104/amacari-app/main/userscripts/qs_sales_collector.user.js
 // @description  精査待ちの商品のAmazonページを順に開き、クイックショップの「過去の販売数」を読み取ってAmacariに送る。専用タブでだけ動く。
@@ -137,6 +137,18 @@
     return r;
   }
 
+  // v1.4（2026-12-21）：「過去1か月で○点以上購入されました」を読む。クイックショップの販売数は色・サイズ全部の
+  // 合計だが、こちらは開いている種類だけの数。関連商品の欄にも同じ文が出るので、商品本体の欄だけを見る。
+  // 表示が無ければ 0（＝表示なし。売れていないとは限らない）。
+  function readBought() {
+    const els = document.querySelectorAll('#social-proofing-faceout-title-tk_bought, #socialProofingAsinFaceout_feature_div, #centerCol [id^="social-proofing"]');
+    for (const el of els) {
+      const m = (el.textContent || "").replace(/\s+/g, "").match(/過去(?:1|１|一)?[かヶケカ]月(?:間)?(?:で|に)?([\d,.]+)(万|千)?点以上/);
+      if (m) return Math.round(parseFloat(m[1].replace(/,/g, "")) * (m[2] === "万" ? 10000 : m[2] === "千" ? 1000 : 1));
+    }
+    return 0;
+  }
+
   const isCaptcha = () => !!document.querySelector('form[action*="validateCaptcha"]') ||
     /ロボットではありません|文字を入力してください/.test(document.body.innerText.slice(0, 2000));
 
@@ -162,7 +174,7 @@
       return;
     }
     sessionStorage.removeItem(KEY_RETRY);
-    const payload = Object.assign({ asin, worker, status: data ? "ok" : "nodata" }, data || {});
+    const payload = Object.assign({ asin, worker, status: data ? "ok" : "nodata", bought: readBought() }, data || {});
     try {
       await request("POST", "/qs/result", payload);
       if (data) stats.ok++; else stats.nodata++;
@@ -174,7 +186,7 @@
     }
     sessionStorage.removeItem(KEY_EXPECT);
     const wait = INTERVAL_SEC[worker] || 60;
-    setStatus((data ? `✅ ${asin} 月平均${data.avg ?? "-"}個（新品${data.new_sellers ?? "-"}人）` : `– ${asin} 表なし`) + `\n${wait}秒後に次へ`);
+    setStatus((data ? `✅ ${asin} 月平均${data.avg ?? "-"}個（新品${data.new_sellers ?? "-"}人）${payload.bought ? ` この種類 ${payload.bought}点以上/月` : ""}` : `– ${asin} 表なし`) + `\n${wait}秒後に次へ`);
     later(goNext, wait);
   }
 
