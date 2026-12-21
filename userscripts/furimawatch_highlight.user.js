@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         フリマウォッチ タイムライン 検知ロガー
 // @namespace    http://tampermonkey.net/
-// @version      3.9
+// @version      3.10
 // @description  商品ページ・公式商品ページを別タブで開く＆モノトレーサーボタン追加＆マッチした行をASIN・型番・実利益率付きでローカルサーバーに無条件でログ記録＆1時間ごとに自動リロード＆登録元タグ(プレミアム/既存リピート/通常)をmemoから抽出して送信(2026-11-12・アカウント統合対応)＆商品カテゴリ(categoryName1/2/3)も送信(2026-11-13・ガンプラ/トレカ等の誤マッチ判定精度向上)＆停止検知用ハートビート送信(2026-11-17)＆出品ごとに記録(2026-12-17)
 // @match        https://www.furimawatch.net/*
 // @grant        none
@@ -124,6 +124,7 @@
         TYPE6 UHF20 WINDOWS10PRO Z0228
         PSA10 LC3117 MINI8 SAKURA2026
         SK8-HI PILOT2 VF-1 TE1000 RZV500R KO1KEYZ AND2BLE CAFE500 50THANNIVERSARY ULTRA4 10MINUTES DVD-BOX1 DVD-SET3
+        160M JF2024 S1002
     `.trim().split(/\s+/));
 
     function isNoise(model, name) {
