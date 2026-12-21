@@ -61,6 +61,7 @@ async function gasFetch(action, params, attempt) {
 
 const state = {
   cards: [],
+  lateCards: [],        // 普段は隠している後回しカード
   sort: "rank",
   lastRejected: null,   // 巻き戻し用：直前に却下したカード
   pendingReject: null,  // 理由選択待ちのカード
@@ -74,6 +75,7 @@ const state = {
 
   // フリマウォッチ監視タブ用
   furimaCards: [],
+  furimaLateCards: [],
   furimaLastRejected: null,
   furimaSkipStack: [],
   furimaTotalCount: 0,
@@ -87,6 +89,7 @@ const state = {
 
   // リアルタイムリサーチタブ用
   rtCards: [],
+  rtLateCards: [],
   rtLastRejected: null,
   rtSkipStack: [],
   rtTotalCount: 0,
@@ -149,6 +152,7 @@ const els = {
 const POS_KEY = "amacari_pos";
 
 function savePosition() {
+  if (lateOpen.amacari) return; // 後回しを見ている間は、普段の山の位置を上書きしない
   if (state.cards.length === 0) {
     localStorage.removeItem(POS_KEY);
     return;
@@ -157,6 +161,7 @@ function savePosition() {
     row: state.cards[0].row,
     sort: state.sort,
     total: state.totalCount,
+    v: 2, // 2026-12-22：totalに後回し分を含めない
   }));
 }
 
@@ -167,39 +172,102 @@ function restorePosition() {
     const idx = state.cards.findIndex(c => c.row === saved.row);
     if (idx > 0) {
       state.cards = [...state.cards.slice(idx), ...state.cards.slice(0, idx)];
-      state.totalCount = Math.max(saved.total, state.cards.length);
+      if (saved.v === 2) state.totalCount = Math.max(saved.total, state.cards.length);
     }
   } catch (_) {}
 }
 
-// 2026-12-19追加：当たりがほぼ出ないカードを山の後ろへ回す（隠さない）。
+// 2026-12-19追加：当たりがほぼ出ないカードを見分ける（12/22から普段は隠す。下の LATE_SRC）。
 // 根拠：12/16〜18に検知して手で判定した766枚のうち、本体がカート・カートなし（月3個未満）・売れる目安31日超・
 // 目安なし（あわせて323枚）は仕入れ対象0枚、残りの443枚から30枚。
-// 優先・高回転薄利・様子見中と、販売数を調べ中（qsなし）のカードは回さない。
+// 優先・高回転薄利・様子見中と、販売数を調べ中（qsなし）のカードは対象外。
 const LATE_DAYS_OVER = 30;
 function isLateCard(card) {
   const q = card.qs;
   if (!q || card.priority || card.thin_fast || card.watch_until) return false;
   if (q.buybox === "Amazon本体") return true;
-  if (q.buybox === "なし" && !(Number(q.avg) >= CART_NONE_SELLING_MIN)) return true;
+  // 品切れぎみ（カートなしでも月3個以上）は当たりが約5%あるので、目安が長くても隠さない
+  if (q.buybox === "なし") return !(Number(q.avg) >= CART_NONE_SELLING_MIN);
   return q.days === null || q.days === undefined || Number(q.days) > LATE_DAYS_OVER;
 }
-function lateLast(cards) {
-  return cards.filter(c => !isLateCard(c)).concat(cards.filter(isLateCard));
+// 2026-12-22：後ろへ回すのをやめ、普段は山から外して隠す（ユーザー了承）。「後回し ○枚を見る」を押すと山の先頭に出す。
+// 根拠：12/16〜21に手で判定した分のうち、この条件のカードは463枚で仕入れ対象0枚。
+// 判定はしないので、シートには未精査のまま残る。読み込み直した時にカートや目安が変わっていれば普通のカードとして出る。
+const LATE_SRC = {
+  amacari: { cards: "cards",       late: "lateCards",       skip: "skipStack",       total: "totalCount",       btn: "late-btn",        render: () => renderStack() },
+  rt:      { cards: "rtCards",     late: "rtLateCards",     skip: "rtSkipStack",     total: "rtTotalCount",     btn: "rt-late-btn",     render: () => renderRtStack() },
+  furima:  { cards: "furimaCards", late: "furimaLateCards", skip: "furimaSkipStack", total: "furimaTotalCount", btn: "furima-late-btn", render: () => renderFurimaStack() },
+};
+const lateOpen = { amacari: false, rt: false, furima: false };
+// プランの順に精査している間は、プランに入ったカードを隠さない
+function isHiddenLate(card) {
+  return isLateCard(card) && !(state.planReview && state.planReview.keys.includes(cardKey(card)));
 }
-// 前回の位置から再開したとき、先頭が後回し分でなければ、後回し分をもう一度いちばん後ろへそろえる
-function arrangeCards() {
-  state.cards = lateLast(state.cards);
-  restorePosition();
-  if (state.cards.length && !isLateCard(state.cards[0])) state.cards = lateLast(state.cards);
+// 読み込んだカードを「普段の山」と「後回し」に分ける。後回しを表示中なら先頭に戻す
+function arrangeCards(src) {
+  const k = LATE_SRC[src];
+  const all = state[k.cards];
+  const late = all.filter(isHiddenLate);
+  state[k.cards] = all.filter(c => !isHiddenLate(c));
+  state[k.total] = state[k.cards].length;
+  if (src === "amacari") restorePosition();
+  state[k.late] = late;
+  if (lateOpen[src]) showLate(src);
 }
-// 進み具合の横に出す残り枚数（例：（優先 残3・後回し 残12））
+function showLate(src) {
+  const k = LATE_SRC[src];
+  state[k.total] += state[k.late].length;
+  state[k.cards] = state[k.late].concat(state[k.cards]);
+  state[k.late] = [];
+}
+function toggleLate(src) {
+  const k = LATE_SRC[src];
+  lateOpen[src] = !lateOpen[src];
+  if (lateOpen[src]) {
+    showLate(src);
+  } else {
+    const late = state[k.cards].filter(isHiddenLate);
+    state[k.late] = state[k.late].concat(late);
+    state[k.cards] = state[k.cards].filter(c => !isHiddenLate(c));
+    state[k.skip] = state[k.skip].filter(c => !isHiddenLate(c));
+    state[k.total] -= late.length;
+  }
+  k.render();
+}
+// 普段の山と隠している後回しの両方（プランの材料・残りの確認に使う）
+function poolCards(src) {
+  const k = LATE_SRC[src];
+  return (state[k.cards] || []).concat(state[k.late] || []);
+}
+// プランで選ばれたカードが後回しに隠れていたら、山へ出す
+function pullFromLate(src, keys) {
+  const k = LATE_SRC[src];
+  const hit = state[k.late].filter(c => keys.has(cardKey(c)));
+  if (!hit.length) return;
+  state[k.late] = state[k.late].filter(c => !keys.has(cardKey(c)));
+  state[k.cards] = hit.concat(state[k.cards]);
+  state[k.total] += hit.length;
+}
+function updateLateBtn(src) {
+  const k = LATE_SRC[src];
+  const btn = document.getElementById(k.btn);
+  if (!btn) return;
+  const n = lateOpen[src] ? state[k.cards].filter(isHiddenLate).length : state[k.late].length;
+  if (lateOpen[src] && !n) lateOpen[src] = false; // 全部見終わったら普段の表示に戻す
+  btn.classList.toggle("hidden", n === 0);
+  btn.textContent = lateOpen[src] ? `後回しを隠す（残${n}枚）` : `後回し ${n}枚を見る`;
+}
+Object.entries(LATE_SRC).forEach(([src, k]) => {
+  const btn = document.getElementById(k.btn);
+  if (btn) btn.addEventListener("click", () => toggleLate(src));
+});
+function emptyNote(src, text) {
+  const n = state[LATE_SRC[src].late].length;
+  return n ? `${text}（後回し ${n}枚は下のボタンで見られます）` : text;
+}
+// 進み具合の横に出す残り枚数（例：（優先 残3））
 function leftNote(cards, priorityLeft) {
-  const late = cards.filter(isLateCard).length;
-  const parts = [];
-  if (priorityLeft) parts.push(`優先 残${priorityLeft}`);
-  if (late) parts.push(isLateCard(cards[0]) ? `ここから後回し分 残${late}` : `後回し 残${late}`);
-  return parts.length ? `（${parts.join("・")}）` : "";
+  return priorityLeft ? `（優先 残${priorityLeft}）` : "";
 }
 
 // ---------- データ取得 ----------
@@ -253,11 +321,11 @@ function setCardsRefreshing(on) {
 async function loadCards() {
   const cached = readCardsCache();
   let showingCache = false;
+  lateOpen.amacari = false;
   if (cached && cached.cards && cached.cards.length) {
     state.cards = withoutJudged(cached.cards);
     state.skipStack = [];
-    state.totalCount = state.cards.length;
-    arrangeCards();
+    arrangeCards("amacari");
     renderStack();
     setCardsRefreshing(true);
     showingCache = true;
@@ -276,8 +344,7 @@ async function loadCards() {
     // 表示中の先頭カードは savePosition() に保存されているので、restorePosition() で同じ位置に戻る
     state.cards = withoutJudged(fresh);
     state.skipStack = [];
-    state.totalCount = state.cards.length;
-    arrangeCards();
+    arrangeCards("amacari");
     renderStack();
   } catch (e) {
     if (showingCache) {
@@ -573,10 +640,11 @@ async function loadFurimaCards() {
   els.furimaEmpty.style.display = "block";
   try {
     const data = await gasFetch("furimaCards", { account: state.furimaAccount || "" });
-    state.furimaCards = lateLast(data.cards || []);
+    state.furimaCards = data.cards || [];
+    lateOpen.furima = false;
     renderFurimaAccountOptions(data.accounts || []);
     state.furimaSkipStack = [];
-    state.furimaTotalCount = state.furimaCards.length;
+    arrangeCards("furima");
     renderFurimaStack();
   } catch (e) {
     els.furimaEmpty.textContent = "読み込みに失敗しました。GAS_URLの設定を確認してください。";
@@ -602,9 +670,10 @@ async function loadRtCards() {
   els.rtEmpty.style.display = "block";
   try {
     const data = await gasFetch("rtCards");
-    state.rtCards = lateLast(data.cards || []);
+    state.rtCards = data.cards || [];
+    lateOpen.rt = false;
     state.rtSkipStack = [];
-    state.rtTotalCount = state.rtCards.length;
+    arrangeCards("rt");
     renderRtStack();
   } catch (e) {
     els.rtEmpty.textContent = "読み込みに失敗しました。";
@@ -655,8 +724,9 @@ function renderRtStack() {
   els.rtProgressLabel.textContent = `${done} / ${state.rtTotalCount}` + leftNote(state.rtCards, priorityLeft);
   updatePriorityBadge(priorityLeft, "rt-priority-badge", false);
   updatePriorityJumpBtn("rt-priority-jump-btn", state.rtCards, priorityLeft);
+  updateLateBtn("rt");
   if (state.rtCards.length === 0) {
-    els.rtEmpty.textContent = "判定待ちの商品はありません。";
+    els.rtEmpty.textContent = emptyNote("rt", "判定待ちの商品はありません。");
     els.rtEmpty.style.display = "block";
     return;
   }
@@ -706,9 +776,10 @@ function renderStack() {
   els.progressLabel.textContent = `${done} / ${state.totalCount}` + leftNote(state.cards, priorityLeft);
   updatePriorityBadge(priorityLeft);
   updatePriorityJumpBtn("priority-jump-btn", state.cards, priorityLeft);
+  updateLateBtn("amacari");
 
   if (state.cards.length === 0) {
-    els.empty.textContent = "判定待ちの商品はありません。お疲れさまでした。";
+    els.empty.textContent = emptyNote("amacari", "判定待ちの商品はありません。お疲れさまでした。");
     els.empty.style.display = "block";
     return;
   }
@@ -1292,10 +1363,11 @@ function renderFurimaStack() {
   els.furimaStack.querySelectorAll(".card").forEach(c => c.remove());
 
   const done = Math.max(state.furimaTotalCount - state.furimaCards.length, 0);
-  els.furimaProgressLabel.textContent = `${done} / ${state.furimaTotalCount}` + leftNote(state.furimaCards, 0);
+  els.furimaProgressLabel.textContent = `${done} / ${state.furimaTotalCount}`;
+  updateLateBtn("furima");
 
   if (state.furimaCards.length === 0) {
-    els.furimaEmpty.textContent = "判定待ちの商品はありません。お疲れさまでした。";
+    els.furimaEmpty.textContent = emptyNote("furima", "判定待ちの商品はありません。お疲れさまでした。");
     els.furimaEmpty.style.display = "block";
     return;
   }
@@ -3555,7 +3627,7 @@ function planCardFigures(card) {
 }
 
 function buildTodayPlan(remaining) {
-  const pools = [{ src: "amacari", cards: state.cards }, { src: "rt", cards: state.rtCards || [] }];
+  const pools = [{ src: "amacari", cards: poolCards("amacari") }, { src: "rt", cards: poolCards("rt") }];
   const seen = new Set();
   const cands = [];
   pools.forEach(({ src, cards }) => cards.forEach(card => {
@@ -3710,7 +3782,7 @@ function dashPlanHtml(m) {
   const remaining = Math.max(0, target - todayProfit);
   const head = `今日の仕入れ ${dashYen(todayProfit)}（実売見込み＝売上管理シートの想定利益×${REAL_PROFIT_FACTOR}${lateProfit ? `・うち直近の仕入確定 ${dashYen(lateProfit)}` : ""}）。今の段は月 ${goalYenLabel(GOAL_STAGES[goalStageIndex])}＝1日 ${dashYen(DAILY_PROFIT_GOAL)}`;
   // ③ 今日この端末で精査したカードの見込み（山に戻した＝取り消した分は数えない）
-  const poolKeys = new Set(state.cards.concat(state.rtCards || []).map(cardKey));
+  const poolKeys = new Set(poolCards("amacari").concat(poolCards("rt")).map(cardKey));
   const evKeys = Object.keys(log.ev || {}).filter(k => !poolKeys.has(k));
   const evSum = evKeys.reduce((s, k) => s + (log.ev[k] || 0), 0);
   const evHtml = evKeys.length ? `
@@ -3738,13 +3810,13 @@ function dashPlanHtml(m) {
   //   届いた後は「もう1万円ぶん」を目安に、同じ選び方で組む。
   const goalDone = remaining <= 0;
   const planNeed = goalDone ? target : remaining;
-  if (!state.cards.length && !(state.rtCards || []).length) {
+  if (!poolCards("amacari").length && !poolCards("rt").length) {
     return `<section class="dash-card">${goalHtml}${evHtml}<p class="dash-sub">精査待ちのカードを読み込み中です。少し待って「↻ 組み直す」を押してください。</p></section>${keepHtml}`;
   }
   const plan = buildTodayPlan(planNeed);
   lastPlan = plan;
   // 今日プランに出したカードを記録し、進み具合を数える（山に残っている＝未精査。取り消しで戻した分も未精査に戻る）
-  const inPool = new Set(state.cards.concat(state.rtCards || []).map(cardKey));
+  const inPool = new Set(poolCards("amacari").concat(poolCards("rt")).map(cardKey));
   [...plan.picks, ...plan.spare].forEach(c => {
     const k = cardKey(c.card);
     if (!log.shown[k]) log.shown[k] = { name: c.card.name, profit: c.profit };
@@ -3876,6 +3948,7 @@ function startPlanReview() {
     const keys = order.filter(c => c.src === src).map(c => cardKey(c.card));
     if (!keys.length) return;
     const set = new Set(keys);
+    pullFromLate(src, set);
     const front = keys.map(k => state[cardsKey].find(c => cardKey(c) === k)).filter(Boolean);
     state[cardsKey] = front.concat(state[cardsKey].filter(c => !set.has(cardKey(c))));
     state[skipKey] = (state[skipKey] || []).filter(c => !set.has(cardKey(c)));
@@ -3935,6 +4008,7 @@ document.getElementById("plan-body").addEventListener("click", async e => {
   const isRt = btn.dataset.src === "rt";
   const cardsKey = isRt ? "rtCards" : "cards";
   const skipKey = isRt ? "rtSkipStack" : "skipStack";
+  pullFromLate(isRt ? "rt" : "amacari", new Set([btn.dataset.key]));
   const idx = state[cardsKey].findIndex(c => cardKey(c) === btn.dataset.key);
   if (idx < 0) { showToast("そのカードはもう判定済みです"); return; }
   const [card] = state[cardsKey].splice(idx, 1);

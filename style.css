@@ -482,6 +482,18 @@ body {
 .flag-skip { top: 16px; }
 .flag-back { top: auto; bottom: 16px; }
 
+.late-btn {
+  align-self: center;
+  margin: 6px 0 0;
+  padding: 5px 16px;
+  font-size: 13px;
+  color: #555;
+  background: #eceff1;
+  border: 1px solid #cfd8dc;
+  border-radius: 999px;
+}
+.late-btn.hidden { display: none; }
+
 .hint {
   text-align: center;
   color: #999;
