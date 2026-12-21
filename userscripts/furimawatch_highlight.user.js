@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         フリマウォッチ タイムライン 検知ロガー
 // @namespace    http://tampermonkey.net/
-// @version      3.10
+// @version      3.11
 // @description  商品ページ・公式商品ページを別タブで開く＆モノトレーサーボタン追加＆マッチした行をASIN・型番・実利益率付きでローカルサーバーに無条件でログ記録＆1時間ごとに自動リロード＆登録元タグ(プレミアム/既存リピート/通常)をmemoから抽出して送信(2026-11-12・アカウント統合対応)＆商品カテゴリ(categoryName1/2/3)も送信(2026-11-13・ガンプラ/トレカ等の誤マッチ判定精度向上)＆停止検知用ハートビート送信(2026-11-17)＆出品ごとに記録(2026-12-17)
 // @match        https://www.furimawatch.net/*
 // @grant        none
@@ -93,6 +93,7 @@
     // 規格名・汎用語で、別物ばかり拾う型番（cleanup_list.py の型番ルールに当たる登録＋却下「型番の偶然一致」等）。
     // フリマウォッチ側の登録は残っているので、ここで止める。仕入れ実績のある型番は入れない。
     // 2026-12-18追加（v3.7）：PSA10（ポケカのオリパ）・LC3117（互換インク）・MINI8（チェキ）・SAKURA2026（スタバのボトル）
+    // 2026-12-22追加（v3.11）：WATCH5（時計バンド）・PRO.2（園芸用品）
     // 2026-12-20追加（v3.9）：型番通報の13型番（アイドルグループ名・靴・バイク・ドラマの巻表記など。仕入れ実績なし）
     const NOISE_MODELS = new Set(`
         7COLORS 9124B A1306 AK-69 AL-300 ATK68 BD-RXL100GB BK1179 BLUETOOTH2.0 BLUETOOTH4.0 BLUETOOTH5.49
@@ -125,6 +126,7 @@
         PSA10 LC3117 MINI8 SAKURA2026
         SK8-HI PILOT2 VF-1 TE1000 RZV500R KO1KEYZ AND2BLE CAFE500 50THANNIVERSARY ULTRA4 10MINUTES DVD-BOX1 DVD-SET3
         160M JF2024 S1002
+        WATCH5 PRO.2
     `.trim().split(/\s+/));
 
     function isNoise(model, name) {
