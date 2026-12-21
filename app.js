@@ -4457,7 +4457,11 @@ async function refreshRtAlert() {
     }
     // 2026-12-07：夜の自動リサーチ（メインPC）の巡回が途中で止まったまま（12/6 23:10にタブが置き換わり黙って停止）
     let arHint = "";
-    if (s && s.ar_stalled) {
+    if (s && s.ar_stalled && s.ar_group === "後処理") {
+      // 2026-12-22：ARの後の入念調査・不一致再検証・ステータス集計が、回線待ちとやり直し2回でも失敗した
+      lines.push(`⚠ 夜の自動リサーチの後処理が失敗しました（${escapeHtml(s.ar_done || "")}・${escapeHtml(fmtMdHm(s.ar_last))}）`);
+      arHint = "回線が戻っていれば、Claudeに「入念調査を頼む」と伝えるか、メインPCの起動フォルダの「ヒット入念調査.bat」「ステータス集計.bat」を実行してください";
+    } else if (s && s.ar_stalled) {
       lines.push(`⚠ 夜の自動リサーチの巡回が止まっています（${escapeHtml(s.ar_group || "")} ${escapeHtml(s.ar_done || "")}・最後に進んだのは ${escapeHtml(fmtMdHm(s.ar_last))}）`);
       arHint = "メインPCのメルカリのタブでクローラーリサーチを押し直してください";
     }
