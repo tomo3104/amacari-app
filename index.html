@@ -269,6 +269,8 @@
     <div class="purchase-fields">
       <label>支払額（円）<input type="number" id="purchase-price" inputmode="numeric" min="0"></label>
       <label>数量<input type="number" id="purchase-qty" inputmode="numeric" min="1" value="1"></label>
+      <!-- 2026-12-21：カートなしの商品は今の値段が取れず古いAmazon価格で出品されるため、手で入れられるようにした -->
+      <label class="purchase-date">Amazon出品価格（空欄なら今のカート価格）<input type="number" id="purchase-sell-price" inputmode="numeric" min="0"></label>
       <label class="purchase-date">仕入れ日（後から記録するときは買った日に変える）<input type="date" id="purchase-date"></label>
       <!-- 2026-11-24：メルカリは出品者名を自動で取れないため、貼り付けボタンと過去の名前の候補で入力を楽にする -->
       <div id="purchase-seller-wrap" class="purchase-seller">
@@ -482,6 +484,6 @@ body.plan-mode .topbar { background: linear-gradient(135deg, #1e3a8a, #2563eb); 
 
 </style>
 
-<script src="app.js?v=132"></script>
+<script src="app.js?v=133"></script>
 </body>
 </html>

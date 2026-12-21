@@ -2288,6 +2288,10 @@ function openPurchaseModal(card, source, mode) {
   const isMercari = !/paypayfleamarket|fril\.jp/.test(url);
   document.getElementById("purchase-price").value = cardPaidPrice(card);
   document.getElementById("purchase-qty").value = 1;
+  // 2026-12-21追加：出品価格（空欄なら自動）。前の商品の値が残らないよう毎回空にする
+  const sellEl = document.getElementById("purchase-sell-price");
+  sellEl.value = "";
+  sellEl.placeholder = card.amazon_price ? `カートが無ければ ¥${Number(card.amazon_price).toLocaleString()} になります` : "";
   // 2026-11-23追加：仕入れ日（初期値は今日）。後からまとめて記録するときに実際に買った日へ変える
   const dateEl = document.getElementById("purchase-date");
   dateEl.value = todayYmd();
@@ -2328,11 +2332,13 @@ async function recordPurchase(card, source, input) {
     qty: input.qty,
     seller: input.seller,
     date: input.date,
+    sell_price: input.sellPrice || "",
   };
   try {
     const res = await gasPost("recordPurchase", body);
     const r = await res.json();
     if (!r.ok) throw new Error(r.error || "記録に失敗しました");
+    const priceIgnored = input.sellPrice && Number(r.sellPrice) !== input.sellPrice;
     if (!r.duplicate) {
       const isToday = input.date === todayYmd() && Number.isFinite(Number(r.profit));
       const before = isToday ? planTodayProfit().total : 0;
@@ -2344,9 +2350,10 @@ async function recordPurchase(card, source, input) {
     const listingText = !L ? "" : L.ok
       ? `／Amazonに出品済み（SKU ${L.sku}・¥${Number(r.sellPrice).toLocaleString()}）`
       : `／Amazon出品は失敗：${L.message}（セラーセントラルで登録してください）`;
-    showToast(r.duplicate ? "売上管理シートには記録済みです" :
+    showToast(priceIgnored ? `入れた出品価格 ¥${input.sellPrice.toLocaleString()} ではなく ¥${Number(r.sellPrice).toLocaleString()} で記録されています。売上管理シートとセラーセントラルを直してください` :
+      r.duplicate ? "売上管理シートには記録済みです" :
       `売上管理シート ${r.sheet}${r.created ? "（新しく作成）" : ""}${r.day ? `・${r.day}日` : ""} の${r.row}行目に記録・想定利益 ¥${Math.round(r.profit).toLocaleString()}（実売見込み ¥${Math.round(realProfit(r.profit)).toLocaleString()}）${listingText}`,
-      !!(L && !L.ok));
+      !!(priceIgnored || (L && !L.ok)));
   } catch (e) {
     showToast(`売上管理シートへの記録に失敗：${e.message}。シートに手で記入してください`, true);
   }
@@ -2393,9 +2400,10 @@ function readPurchaseInputs(card) {
   const price = Number(document.getElementById("purchase-price").value) || cardPaidPrice(card);
   const qty = Math.max(1, Number(document.getElementById("purchase-qty").value) || 1);
   const seller = document.getElementById("purchase-seller").value.trim();
+  const sellPrice = Math.round(Number(document.getElementById("purchase-sell-price").value) || 0);
   const date = document.getElementById("purchase-date").value || todayYmd();
   rememberSeller(seller);
-  return { price, qty, seller, date };
+  return { price, qty, seller, date, sellPrice };
 }
 
 document.getElementById("purchase-confirm-btn").addEventListener("click", async () => {
