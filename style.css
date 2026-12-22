@@ -1308,3 +1308,7 @@ body {
 
 /* 2026-12-17：セット品の計算のしかた（1個あたり） */
 .set-note { margin: 6px 0 4px; padding: 5px 8px; border-radius: 6px; background: #fff4d6; color: #6b4a00; font-size: 12px; line-height: 1.4; }
+
+/* 2026-12-23：バリエーションの答え1行＋根拠1行 */
+.var-basis { font-size: 11px; color: #888; font-weight: normal; }
+.var-detail { display: inline-block; font-size: 11px; line-height: 1.35; color: #888; font-weight: normal; }

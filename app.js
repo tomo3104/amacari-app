@@ -836,42 +836,47 @@ function formatQsLine(card) {
 // ①出品中の種類数で等分した時の目安 ②この種類の新品出品者の集まり具合 ③Amazonの「過去1か月で○点以上購入」（この種類だけ）
 // ④自分の販売実績 を添える。表示だけで、ランク・並び順・自動却下には使っていない。
 const VAR_OK_DAYS = 45; // 買いの上限日数（VERDICT と同じ考え）
+// 2026-12-23：ぱっと見で分かるように、答え1行（この種類は売れるか）＋根拠1行（小さく）にまとめた（ユーザー：材料が並ぶだけで読み込まないと分からない）。
+// この種類の月の販売数は、いちばん直接の材料から推定：Amazonの購入表示（この種類だけ・下限）→ 掲載レビューの割合 → 等分（厳しめ）。
+// 自分が2個以上売った実績があれば、その日数を目安に使う。◎＝目安30日以内・○＝45日以内・△＝それより遅い。
 function variationHtml(q) {
-  const has = v => v !== null && v !== undefined;
+  const has = v => v !== null && v !== undefined && v !== "";
+  if (!(Number(q.v_total) > 1)) return "";
   const rivals = has(q.fba_sellers) ? Number(q.fba_sellers) + (q.amazon_seller ? 1 : 0)
     : (has(q.new_sellers) ? Number(q.new_sellers) : null);
   const daysFor = perMonth => (rivals === null || !(perMonth > 0)) ? null : Math.max(1, Math.round(30 * (rivals + 1) / perMonth));
-  const out = [];
-  if (Number(q.v_total) > 1) {
-    const live = Number(q.v_live);
-    if (live > 1 && Number(q.avg) > 0) {
-      const per = Number(q.avg) / live;
-      const d = daysFor(per);
-      const cls = d === null ? "" : d <= VAR_OK_DAYS ? "bb-good" : "bb-bad";
-      out.push(`🎨 販売数は${live}種類の合計 → 等分なら<b>月${per >= 10 ? Math.round(per) : per.toFixed(1)}個</b>${d === null ? "" : `・<span class="${cls}">目安${d > 365 ? "1年超" : `${d}日`}</span>`}`);
-    } else if (live === 1) {
-      out.push(`🎨 ${q.v_total}種類あるが、新品の出品があるのはこの種類だけ`);
-    } else {
-      out.push(`🎨 ${q.v_total}種類あり（販売数は全種類の合計）`);
-    }
-    if (live > 1 && has(q.v_mine) && Number(q.v_all) > 0) {
-      out.push(`👥 新品出品者 この種類${q.v_mine}人／全${q.v_all}人（多い順で${q.v_rank}番目）`);
-    }
+  const fmtN = x => x >= 10 ? String(Math.round(x)) : x.toFixed(1).replace(/\.0$/, "");
+  const fmtD = d => d > 365 ? "1年超" : `${d}日`;
+  const total = Number(q.v_total), live = Number(q.v_live), avg = Number(q.avg);
+  const n = Number(q.rv_n), me = Number(q.rv_self), bought = Number(q.bought);
+
+  // この種類の月の販売数の推定（根拠つき）
+  let est = null, basis = "", estText = "";
+  if (live === 1 && avg > 0) { est = avg; basis = "新品はこの種類だけ"; }
+  else if (bought > 0) { est = bought; basis = "Amazonの購入表示"; estText = `月${bought.toLocaleString()}個以上`; }
+  else if (n > 0 && me > 0 && me < n && avg > 0) { est = avg * me / n; basis = "レビューの割合"; }
+  else if (live > 1 && avg > 0) { est = avg / live; basis = "等分・厳しめ"; }
+  let days = daysFor(est);
+  if (Number(q.own_n) >= 2 && has(q.own_days)) { days = Number(q.own_days); basis = `自分は${q.own_n}個売って中央${q.own_days}日`; estText = "-"; }
+
+  let mark = "？", cls = "", word = "判断材料なし";
+  if (days !== null) {
+    if (days <= 30) { mark = "◎"; cls = "bb-good"; word = "売れる"; }
+    else if (days <= VAR_OK_DAYS) { mark = "○"; cls = ""; word = "ふつう"; }
+    else { mark = "△"; cls = "bb-bad"; word = "遅い"; }
   }
-  if (Number(q.bought) > 0) {
-    const d = daysFor(Number(q.bought));
-    out.push(`<span class="bb-good">🛍 この種類だけで過去1か月 <b>${Number(q.bought).toLocaleString()}点以上</b>購入${d === null ? "" : `・目安${d}日以内`}</span>`);
-  }
-  // ページに載っているレビュー（8〜10件ほど）の内訳。件数が少ないので参考。全部この種類のときは、
-  // ほかの種類のレビューが別ページに分かれている商品（ラベルライター等）のことがあるので、割合の計算はしない
-  if (Number(q.v_total) > 1 && Number(q.rv_n) > 0) {
-    const n = Number(q.rv_n), me = Number(q.rv_self), est = Number(q.avg) * me / n;
-    out.push(`⭐ 掲載レビュー${n}件中 この種類<b>${me}件</b>${q.rv_last ? `（最新${q.rv_last}）` : ""}${me > 0 && me < n && est > 0 ? `→ 割合なら月約${est >= 10 ? Math.round(est) : est.toFixed(1)}個` : ""}`);
-  }
-  if (Number(q.own_n) > 0) {
-    out.push(`📒 自分の実績：${q.own_n}個販売${has(q.own_days) ? `・売れるまで中央${q.own_days}日` : ""}`);
-  }
-  return out.map(x => `<br>${x}`).join("");
+  const head = `🎨 ${total}種類中この種類：<span class="${cls}"><b>${mark} ${word}</b>`
+    + (estText === "-" ? "" : estText ? `・${estText}` : est !== null ? `・月約${fmtN(est)}個` : "") + (days !== null ? `・目安${fmtD(days)}` : "") + `</span>`
+    + (basis ? `<span class="var-basis">（${basis}）</span>` : "");
+
+  // 根拠（小さく1行）
+  const det = [];
+  if (live > 1 && avg > 0) det.push(`等分 月${fmtN(avg / live)}個`);
+  if (live > 1 && has(q.v_mine) && Number(q.v_all) > 0) det.push(`出品者 この種類${q.v_mine}人/全${q.v_all}人`);
+  if (has(q.bought)) det.push(bought > 0 ? `購入表示 ${bought.toLocaleString()}点以上` : "購入表示なし");
+  if (n > 0) det.push(`レビュー${n}件中${me}件${q.rv_last ? `(最新${q.rv_last})` : ""}`);
+  if (Number(q.own_n) > 0) det.push(`自分 ${q.own_n}個販売${has(q.own_days) ? `・中央${q.own_days}日` : ""}`);
+  return `<br>${head}` + (det.length ? `<br><span class="var-detail">${det.join("｜")}</span>` : "");
 }
 
 // 2026-12-03：カート価格で計算した差益。カードの差益はヒット時のAmazon価格（list.json）で出しているので、
