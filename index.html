@@ -12,15 +12,18 @@
 <title>Amacari</title>
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icon-192.png">
-<link rel="stylesheet" href="style.css?v=67">
+<link rel="stylesheet" href="style.css?v=68">
 </head>
 <body>
 <header class="topbar">
   <h1 class="logo">Amacari</h1>
   <nav class="tabs">
-    <button class="tab active" data-view="review">AR<span id="ar-priority-badge" class="badge hidden"></span></button>
-    <button class="tab" data-view="rt">RT<span id="rt-priority-badge" class="badge hidden"></span></button>
-    <button class="tab" data-view="furima">FR</button>
+    <!-- 2026-12-24：AR・RT・FRを1つにまとめた「全部」タブ（評価の高い順）。元の3タブは「元 ▾」で出す -->
+    <button class="tab active" data-view="all">全部</button>
+    <button class="tab tab-old" data-view="review">AR<span id="ar-priority-badge" class="badge hidden"></span></button>
+    <button class="tab tab-old" data-view="rt">RT<span id="rt-priority-badge" class="badge hidden"></span></button>
+    <button class="tab tab-old" data-view="furima">FR</button>
+    <button id="tab-more" class="tab-more" type="button">元 ▾</button>
     <button class="tab" data-view="plan">プラン</button>
     <button class="tab" data-view="archive">仕入候補<span id="pending-purchase-badge" class="badge hidden"></span></button>
     <button class="tab" data-view="log">ログ</button>
@@ -28,7 +31,22 @@
 </header>
 <div id="rt-alert" class="rt-alert hidden"></div>
 
-<main id="review-view" class="view">
+<!-- 2026-12-24：全部タブ。AR・RT・FRのカードを評価の高い順に1つの山にする（app.js renderAllStack）。
+     D・本体がカート・カートなし・目安なし・遅い・大型で利益の薄いものは「裏」に回し、下のボタンで見られる -->
+<main id="all-view" class="view">
+  <div class="toolbar">
+    <span id="all-progress-label" class="progress-label">0 / 0</span>
+    <button id="all-undo-btn" class="ghost-btn" disabled>↺ ひとつ戻す</button>
+  </div>
+  <p id="all-summary" class="all-summary"></p>
+  <div id="all-card-stack" class="card-stack">
+    <p class="empty-message" id="all-empty-message">読み込み中…</p>
+  </div>
+  <button id="all-back-btn" class="late-btn hidden"></button>
+  <p class="hint">右＝仕入れ対象 ／ 左＝却下 ／ 上＝あとで ／ 下＝戻す</p>
+</main>
+
+<main id="review-view" class="view hidden">
   <div class="toolbar">
     <label>並び替え：
       <select id="sort-select">
@@ -488,6 +506,6 @@ body.plan-mode .topbar { background: linear-gradient(135deg, #1e3a8a, #2563eb); 
 
 </style>
 
-<script src="app.js?v=138"></script>
+<script src="app.js?v=139"></script>
 </body>
 </html>

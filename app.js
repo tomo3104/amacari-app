@@ -145,6 +145,14 @@ const els = {
   otherInput: document.getElementById("reason-other-input"),
   otherText: document.getElementById("reason-other-text"),
   otherSubmit: document.getElementById("reason-other-submit"),
+  // 2026-12-24：全部タブ
+  allView: document.getElementById("all-view"),
+  allStack: document.getElementById("all-card-stack"),
+  allEmpty: document.getElementById("all-empty-message"),
+  allProgressLabel: document.getElementById("all-progress-label"),
+  allSummary: document.getElementById("all-summary"),
+  allUndoBtn: document.getElementById("all-undo-btn"),
+  allBackBtn: document.getElementById("all-back-btn"),
 };
 
 // ---------- 位置の保存・復元（localStorage） ----------
@@ -717,6 +725,7 @@ function renderDescStack() {
 }
 
 function renderRtStack() {
+  refreshAllIfVisible();
   els.rtStack.querySelectorAll(".card").forEach(c => c.remove());
   const done = Math.max(state.rtTotalCount - state.rtCards.length, 0);
   // 2026-11-20追加：RTタブにも優先精査（Code.gs getRtCards）
@@ -768,6 +777,7 @@ function renderRsStack() {
 // ---------- カードのレンダリング ----------
 
 function renderStack() {
+  refreshAllIfVisible();
   els.stack.querySelectorAll(".card").forEach(c => c.remove());
 
   const done = Math.max(state.totalCount - state.cards.length, 0);
@@ -1365,6 +1375,7 @@ function formatKakeBox(amazonPrice, buyPrice) {
 // ---------- フリマウォッチ監視タブ：カードのレンダリング ----------
 
 function renderFurimaStack() {
+  refreshAllIfVisible();
   els.furimaStack.querySelectorAll(".card").forEach(c => c.remove());
 
   const done = Math.max(state.furimaTotalCount - state.furimaCards.length, 0);
@@ -1521,56 +1532,9 @@ function recalcFurimaWithNewPrice(card, newPrice) {
 // 2026-12-01：RT・発掘・RSのカードにも🔄が出ていたのに、押したときの処理がARにしか
 // つながっておらず、押しても何も起きなかった。同じ処理を4つのタブに付ける。
 // RT・RSのカードはhitsシート、発掘はdesc_hitsシートの行（kindでGAS側の書き込み先を分ける）。
-[
-  [els.stack, () => state.cards, () => renderStack(), "hits"],
-  [els.rtStack, () => state.rtCards, () => renderRtStack(), "hits"],
-  [els.rsStack, () => state.rsCards, () => renderRsStack(), "hits"],
-  [els.descStack, () => state.descCards, () => renderDescStack(), "desc"],
-].forEach(([stackEl, getCards, rerender, kind]) => {
-  stackEl.addEventListener("click", async e => {
-    const btn = e.target.closest(".recheck-price-btn");
-    if (!btn) return;
-    e.stopPropagation();
-    if (btn.disabled) return;
-    const row = Number(btn.dataset.row);
-    const asin = btn.dataset.asin;
-    const model = btn.dataset.model;
-    const originalLabel = btn.textContent;
-    btn.disabled = true;
-    btn.textContent = "…";
-    try {
-      const res = await gasPost("recheckPrice", { asin, model });
-      const data = await res.json();
-      if (data.error || !data.price) {
-        alert(data.error || "価格を取得できませんでした");
-        return;
-      }
-      const card = getCards().find(c => Number(c.row) === row);
-      if (!card) return;
-      const before = Number(card.amazon_price);
-      const upd = recalcWithNewPrice(card, data.price);
-      Object.assign(card, upd);
-      await gasPost("updateAmazonPrice", { row, kind, ...upd });
-      rerender();
-      // 価格が同じだと画面が何も変わらず、押せていないように見えるので結果を出す
-      showToast(before === data.price
-        ? `Amazon価格は変わらず ${formatYen(data.price)} でした`
-        : `Amazon価格を ${formatYen(before)} → ${formatYen(data.price)} に更新しました`);
-    } catch (err) {
-      alert("価格再調査に失敗しました: " + err);
-    } finally {
-      btn.disabled = false;
-      btn.textContent = originalLabel;
-    }
-  });
-});
-
-// FRタブ用：recheckPrice自体はAR/FR共通（ASIN指定でSP-APIから最新価格を取得する
-// だけの汎用action）だが、更新先の列構成が違うためupdateFurimaAmazonPriceで分ける。
-els.furimaStack.addEventListener("click", async e => {
-  const btn = e.target.closest(".recheck-price-btn");
-  if (!btn) return;
-  e.stopPropagation();
+// 2026-12-24：全部タブからも使うため、処理を関数に分けた（中身は従来どおり）。
+// findCard(row) でカードを探す（全部タブは後回しに隠れているカードも探す）。
+async function recheckHitsPrice(btn, findCard, rerender, kind) {
   if (btn.disabled) return;
   const row = Number(btn.dataset.row);
   const asin = btn.dataset.asin;
@@ -1585,18 +1549,75 @@ els.furimaStack.addEventListener("click", async e => {
       alert(data.error || "価格を取得できませんでした");
       return;
     }
-    const card = state.furimaCards.find(c => c.row === row);
+    const card = findCard(row);
     if (!card) return;
-    const upd = recalcFurimaWithNewPrice(card, data.price);
+    const before = Number(card.amazon_price);
+    const upd = recalcWithNewPrice(card, data.price);
     Object.assign(card, upd);
-    await gasPost("updateFurimaAmazonPrice", { row, amazon_price: upd.amazon_price, margin: upd.margin });
-    renderFurimaStack();
+    await gasPost("updateAmazonPrice", { row, kind, ...upd });
+    rerender();
+    // 価格が同じだと画面が何も変わらず、押せていないように見えるので結果を出す
+    showToast(before === data.price
+      ? `Amazon価格は変わらず ${formatYen(data.price)} でした`
+      : `Amazon価格を ${formatYen(before)} → ${formatYen(data.price)} に更新しました`);
   } catch (err) {
     alert("価格再調査に失敗しました: " + err);
   } finally {
     btn.disabled = false;
     btn.textContent = originalLabel;
   }
+}
+
+[
+  [els.stack, () => poolCards("amacari"), () => renderStack(), "hits"],
+  [els.rtStack, () => poolCards("rt"), () => renderRtStack(), "hits"],
+  [els.rsStack, () => state.rsCards, () => renderRsStack(), "hits"],
+  [els.descStack, () => state.descCards, () => renderDescStack(), "desc"],
+].forEach(([stackEl, getCards, rerender, kind]) => {
+  stackEl.addEventListener("click", e => {
+    const btn = e.target.closest(".recheck-price-btn");
+    if (!btn) return;
+    e.stopPropagation();
+    recheckHitsPrice(btn, row => getCards().find(c => Number(c.row) === row), rerender, kind);
+  });
+});
+
+// FRタブ用：recheckPrice自体はAR/FR共通（ASIN指定でSP-APIから最新価格を取得する
+// だけの汎用action）だが、更新先の列構成が違うためupdateFurimaAmazonPriceで分ける。
+async function recheckFurimaPrice(btn, findCard, rerender) {
+  if (btn.disabled) return;
+  const row = Number(btn.dataset.row);
+  const asin = btn.dataset.asin;
+  const model = btn.dataset.model;
+  const originalLabel = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = "…";
+  try {
+    const res = await gasPost("recheckPrice", { asin, model });
+    const data = await res.json();
+    if (data.error || !data.price) {
+      alert(data.error || "価格を取得できませんでした");
+      return;
+    }
+    const card = findCard(row);
+    if (!card) return;
+    const upd = recalcFurimaWithNewPrice(card, data.price);
+    Object.assign(card, upd);
+    await gasPost("updateFurimaAmazonPrice", { row, amazon_price: upd.amazon_price, margin: upd.margin });
+    rerender();
+  } catch (err) {
+    alert("価格再調査に失敗しました: " + err);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = originalLabel;
+  }
+}
+
+els.furimaStack.addEventListener("click", e => {
+  const btn = e.target.closest(".recheck-price-btn");
+  if (!btn) return;
+  e.stopPropagation();
+  recheckFurimaPrice(btn, row => poolCards("furima").find(c => c.row === row), () => renderFurimaStack());
 });
 
 // 2026-12-06：Keepaグラフは普段見ないのでたたんでおき（1画面に収めるため）、開いた時だけ読み込む
@@ -1610,7 +1631,7 @@ document.addEventListener("click", e => {
 
 // ---------- Keepaグラフ再読込 ----------
 
-els.stack.addEventListener("click", e => {
+function handleKeepaReload(e) {
   const btn = e.target.closest(".keepa-reload-btn");
   if (!btn) return;
   e.stopPropagation();
@@ -1626,7 +1647,8 @@ els.stack.addEventListener("click", e => {
   img.onload = restore;
   img.onerror = restore;
   img.src = img.src.split("&t=")[0] + "&t=" + Date.now();
-});
+}
+els.stack.addEventListener("click", handleKeepaReload);
 
 
 // ---------- コピー操作 ----------
@@ -1747,6 +1769,12 @@ function attachSwipe(el, card, source) {
       finishSwipe(el, card, dx > 0 ? "right" : "left", source);
     } else if (absY > absX && absY > threshold) {
       const dir = dy < 0 ? "up" : "down";
+      // 2026-12-24：全部タブは並びを独自に持つ（元の山の順番は変えない）
+      if (el.dataset.all === "1") {
+        tapTile = null;
+        finishAllVerticalSwipe(el, card, dir, source);
+        return;
+      }
       if (dir === "down") {
         const skipKey = source === "furima" ? "furimaSkipStack" : source === "desc" ? "descSkipStack" : source === "rt" ? "rtSkipStack" : source === "rs" ? "rsSkipStack" : "skipStack";
         if (state[skipKey].length === 0) {
@@ -1796,11 +1824,17 @@ function finishSwipe(el, card, direction, source) {
   const isRt     = source === "rt";
   const isRs     = source === "rs";
   const flyX = direction === "right" ? window.innerWidth : -window.innerWidth;
+  el.classList.add("flying");
   el.style.transform = `translateX(${flyX}px)`;
   el.style.opacity = "0";
 
   setTimeout(() => {
     el.remove();
+    // 2026-12-24：全部タブでは後回し（隠している分）のカードも判定できるので、そちらからも外す
+    if (LATE_SRC[source]) {
+      const lk = LATE_SRC[source].late;
+      state[lk] = (state[lk] || []).filter(c => c.row !== card.row);
+    }
     if (isFurima) {
       state.furimaCards = state.furimaCards.filter(c => c.row !== card.row);
     } else if (isDesc) {
@@ -1962,12 +1996,17 @@ els.stack.addEventListener("click", e => {
   const row = Number(btn.dataset.row);
   const card = state.cards.find(c => c.row === row);
   if (!card) return;
+  openAsinFix(card, "amacari");
+});
+
+function openAsinFix(card, src) {
+  state.pendingAsinFixSrc = src;
   state.pendingAsinFix = card;
   els.asinFixOld.textContent = card.asin;
   els.asinFixNew.value = "";
   els.asinFixPrice.value = card.amazon_price || "";
   els.asinFixModal.classList.remove("hidden");
-});
+}
 
 document.getElementById("asin-fix-submit").addEventListener("click", async () => {
   const card = state.pendingAsinFix;
@@ -1983,10 +2022,12 @@ document.getElementById("asin-fix-submit").addEventListener("click", async () =>
     old_asin: card.asin, new_asin: newAsin,
     amazon_price: newPrice, pmax: newPmax,
   });
-  state.cards = state.cards.filter(c => c.row !== card.row);
+  // 2026-12-24：全部タブ（RTのカード・後回しのカード）からも開けるので、元の山と後回しの両方から外す
+  const src = state.pendingAsinFixSrc || "amacari";
+  dropFromPool(src, card);
   state.pendingAsinFix = null;
   els.asinFixModal.classList.add("hidden");
-  renderStack();
+  rerenderSource(src);
 });
 
 document.getElementById("asin-fix-cancel").addEventListener("click", () => {
@@ -2005,6 +2046,7 @@ async function judge(card, judgment, reason, source) {
   const action = isFurima ? "furimaJudge" : isDesc ? "descJudge" : "judge";
   if (source === "amacari") markJudgedRecent(card);
   planNoteJudgment(card, judgment);
+  allNoteJudged(card, source, judgment);
   try {
     await gasPost(action, { row: card.row, url: card.mercari_url || card.url, judgment, reason });
     if (judgment === "却下") {
@@ -2026,6 +2068,7 @@ async function judge(card, judgment, reason, source) {
       }
     }
     if (judgment === "仕入れ対象") refreshPendingPurchaseBadge();
+    allUpdateUndoBtn();
   } catch (e) {
     // 2026-11-24変更：以前はalertを出して判定を捨てていた（スワイプが保存されないまま消える）。
     // 端末に保存して、通信が戻ったら自動で送り直す。
@@ -2104,6 +2147,7 @@ async function undoLastReject(source) {
   btn.disabled = true;
   try {
     await gasPost(action, { row: card.row, url: card.mercari_url || card.url });
+    allNoteUndone(card, source);
     if (isFurima) {
       state.furimaLastRejected = null;
       state.furimaCards.unshift(card);
@@ -2152,6 +2196,7 @@ function canWatch(card, source) {
 async function watchCard(card, source) {
   if (source === "amacari") markJudgedRecent(card);
   planNoteJudgment(card, "様子見");
+  allNoteJudged(card, source, "様子見");
   const d = new Date(Date.now() + 14 * 864e5);
   const untilLocal = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
   // 画面にいる同じASINのカードも、その場で優先から外す（次の読み込みからはGAS側で外れる）。
@@ -2196,6 +2241,7 @@ async function undoWatch(card, source) {
     return;
   }
   delete card._watched;
+  allNoteUndone(card, source);
   [state.cards, state.rtCards || []].forEach(list => list.forEach(c => {
     if (c.asin !== card.asin || !c._preWatch) return;
     c.priority = c._preWatch.priority;
@@ -2528,14 +2574,17 @@ document.getElementById("purchase-cancel-btn").addEventListener("click", () => {
   closePurchaseModal();
   if (!card || mode === "archive") return; // 仕入候補タブから開いたときは何もしない
   // 判定せずカードを山の先頭に戻す
-  const cardsKey = source === "furima" ? "furimaCards" : source === "desc" ? "descCards" : source === "rt" ? "rtCards" : source === "rs" ? "rsCards" : "cards";
-  state[cardsKey].unshift(card);
-  if (source === "furima") renderFurimaStack();
-  else if (source === "desc") renderDescStack();
-  else if (source === "rt") renderRtStack();
-  else if (source === "rs") renderRsStack();
-  else renderStack();
+  returnCardToTop(card, source);
 });
+
+// 2026-12-24：判定せずにカードを山の先頭へ戻す（仕入れ状況・却下理由の画面で「戻る」を押したとき）。
+// 全部タブでも先頭に戻す。以前は却下理由の「戻る」でカードが読み直すまで消えていた
+function returnCardToTop(card, source) {
+  const cardsKey = source === "furima" ? "furimaCards" : source === "desc" ? "descCards" : source === "rt" ? "rtCards" : source === "rs" ? "rsCards" : "cards";
+  if (!state[cardsKey].some(c => c.row === card.row)) state[cardsKey].unshift(card);
+  if (ALL_SRCS.includes(source)) allState.topKey = allKey(source, card);
+  rerenderSource(source);
+}
 
 // ---------- アーカイブ ----------
 
@@ -2912,9 +2961,316 @@ els.archiveSortSelect.addEventListener("change", () => {
   if (state.archiveLastItems) renderArchive(state.archiveLastItems, []);
 });
 
+// ---------- 全部タブ（2026-12-24） ----------
+// ユーザーの目標：毎日の精査を1時間くらいで終わらせる。AR・RT・FRのタブを行き来するのが無駄なので、
+// 3つのカードを1つの山にして評価の高い順に並べ、精査する価値の薄いカードは「裏」に回す（隠すだけ・判定はしない）。
+// 元のAR・RT・FRタブはそのまま残し「元 ▾」で開ける。判定はカードの元のタブと同じ処理でシートに書く。
+//
+// 評価：S〜Cのランク（お金の働き・buyVerdict と同じ計算）＋「仕入れ実績あり」。⭐優先は使わない
+//   （⭐の「お宝」「高利益率×手頃価格」は利益だけで決めていて、ランクとぶつかるため）。
+// 並び：S → A → B → C → 品切れぎみ → 販売数を調べ中。同じ段の中は仕入れ実績ありが先、次にお金の働きが高い順。
+// 裏に回すもの：D（2割引きでも届かない）・売れる目安45日超・Amazon本体がカート・カートなし（月3個未満）・
+//   売れる目安なし・大型で利益3,000円未満か利益÷仕入れ値50%未満。
+//   ただし前に仕入れたASINは、どれに当たっても表に出す。
+// 根拠（12/1〜23の手動判定・review_log）：
+//   ・精査は1日約230枚・1枚約30秒（中断込み）→1時間は約110〜120枚
+//   ・残っている仕入れ77件：S〜C 69%・品切れぎみ 16%・D 5%・本体/カートなし/目安なし/調べ中 10%
+//     （来るカードの割合は S〜C 約31%・品切れぎみ 約16%・D 約12%・本体/カートなし/目安なし 約38%）
+//   ・同じランクの中で、前に仕入れたASINは仕入れ率 約50%（それ以外 約17〜20%）
+//   ・大型（FBA手数料550円以上）87枚で仕入れ1件（ケルヒャー 8,500円で利益7,430円）。ユーザー：大型は1〜2個単位でしか
+//     納品できないので、15,000円かけて3,000円のような商品は小物で探せる
+const ALL_SRCS = ["amacari", "rt", "furima"];
+const ALL_SRC_LABEL = { amacari: "AR", rt: "RT", furima: "FR" };
+const ALL_TIERS = ["S", "A", "B", "C", "品切れぎみ", "調べ中"];
+const ALL_LARGE_MIN_PROFIT = 3000; // 大型はこの利益（納品代行1,030円・カート価格込み）未満なら裏へ
+const ALL_LARGE_MIN_ROI = 0.5;     // 大型は利益÷仕入れ値がこれ未満なら裏へ（12/1以降の仕入れの中央値は46%）
+const ALL_LAST_REJECTED_KEY = { amacari: "lastRejected", rt: "rtLastRejected", furima: "furimaLastRejected" };
+const allState = {
+  topKey: null,     // いま一番上にあるカード（読み込みが届いても入れ替えない）
+  skip: [],         // 上スワイプ（あとで）したカードのキー（山の後ろへ）
+  showBack: false,  // 裏のカードも見ているか
+  lastSrc: null,    // 直前に判定したカードの元のタブ（ひとつ戻す用）
+  done: 0,          // 全部タブで判定した枚数
+  loading: 0,       // 読み込み中のタブの数
+  judgedUrls: new Set(), // この画面で判定した出品（ARとRTに同じ出品があっても2回出さない）
+};
+
+function allKey(src, card) { return `${src}#${cardKey(card)}`; }
+function isAllView() { return !!els.allView && !els.allView.classList.contains("hidden"); }
+
+// 元のタブの山を描き直す（描き直すと全部タブも描き直る：refreshAllIfVisible）
+function rerenderSource(src) {
+  if (src === "furima") renderFurimaStack();
+  else if (src === "desc") renderDescStack();
+  else if (src === "rt") renderRtStack();
+  else if (src === "rs") renderRsStack();
+  else renderStack();
+}
+// 普段の山と後回し（隠している分）の両方から外す
+function dropFromPool(src, card) {
+  const k = LATE_SRC[src];
+  if (!k) {
+    const cardsKey = src === "desc" ? "descCards" : src === "rs" ? "rsCards" : "cards";
+    state[cardsKey] = state[cardsKey].filter(c => c.row !== card.row);
+    return;
+  }
+  state[k.cards] = state[k.cards].filter(c => c.row !== card.row);
+  state[k.late] = (state[k.late] || []).filter(c => c.row !== card.row);
+}
+
+// 判定したとき（judge・様子見）に呼ぶ
+function allNoteJudged(card, source, judgment) {
+  if (!ALL_SRCS.includes(source)) return;
+  const url = cardListingUrl(card);
+  if (url) allState.judgedUrls.add(url);
+  if (judgment === "却下" || judgment === "様子見") allState.lastSrc = source;
+  if (isAllView()) allState.done++;
+  refreshAllIfVisible();
+}
+// ひとつ戻したとき：カードを全部タブの一番上に戻す
+function allNoteUndone(card, source) {
+  if (!ALL_SRCS.includes(source)) return;
+  const url = cardListingUrl(card);
+  if (url) allState.judgedUrls.delete(url);
+  allState.topKey = allKey(source, card);
+  if (isAllView() && allState.done > 0) allState.done--;
+}
+
+// フリマのカードは損益分岐点・価格の項目名が違うので、AR/RTと同じ形に読み替える（buildFurimaCardEl と同じ）
+function allRankCard(card, src) {
+  if (src !== "furima") return card;
+  return { ...card, pmax: Number(card.breakeven), mercari_price: Number(card.price), _noSet: true };
+}
+
+// 1枚のカードの評価。{ tier: 表に出す段（S〜C・品切れぎみ・調べ中）, back: 裏に回す理由, past, score }
+function allEval(card, src) {
+  const c = allRankCard(card, src);
+  const q = c.qs;
+  // 前に仕入れたASIN（様子見中は売れ行き待ちなので外す）
+  const past = !card.watch_until && (card.past_judgment === "仕入れ対象" || card.past_judgment === "購入済み"
+    || card.priority_reason === "仕入れ実績あり");
+  let tier = "", back = "", score = 0;
+  const top = recoveryTop(c), price = unitPrice(c);
+  const profit = top != null && price > 0 ? top - price : null;
+  if (!q) {
+    tier = "調べ中";
+  } else if (q.buybox === "なし") {
+    if (Number(q.avg) >= CART_NONE_SELLING_MIN) { tier = "品切れぎみ"; score = profit || 0; }
+    else back = "カートなし";
+  } else if (planAmazonBlocks(q)) {
+    back = "本体がカート";
+  } else {
+    const days = q.days === null || q.days === undefined ? null : Number(q.days);
+    const r = days == null ? null : recoveryCalc(c, days);
+    if (days == null) back = "売れる目安なし";
+    else if (!r) tier = "調べ中"; // 価格が足りず計算できない（自分で確認）
+    else if (days > VERDICT_OK_DAYS) back = `売れるのが遅い（約${days}日）`;
+    else if (r.rank === "D") back = "D";
+    else { tier = r.rank; score = r.power; }
+  }
+  if (!back && q && q.large && profit != null && price > 0
+      && (profit < ALL_LARGE_MIN_PROFIT || profit / price < ALL_LARGE_MIN_ROI)) {
+    back = "大型・利益が薄い";
+  }
+  if (past && back) {
+    // 前に仕入れたASINは裏に回さない（本物と分かっていて当たりやすい）。段はランクが無ければCの扱い
+    tier = tier || "C";
+    back = "";
+  }
+  return { tier, back, past, score };
+}
+
+function allCompare(a, b) {
+  const ta = ALL_TIERS.indexOf(a.tier), tb = ALL_TIERS.indexOf(b.tier);
+  if (ta !== tb) return (ta < 0 ? 99 : ta) - (tb < 0 ? 99 : tb);
+  if (a.past !== b.past) return a.past ? -1 : 1;
+  if (a.score !== b.score) return b.score - a.score;
+  const da = String(a.card.date || ""), db = String(b.card.date || "");
+  return da < db ? 1 : da > db ? -1 : 0;
+}
+
+// 全部タブの山（表に出すカード→裏を見ている時は裏のカード）を並べる
+function allOrdered() {
+  const entries = [];
+  // 判定済みの出品と、いま理由・仕入れ状況を選んでいる出品（ARとRTの同じ出品が裏から出てこないように）
+  const busy = new Set([state.pendingReject, state.pendingPurchase].filter(Boolean).map(cardListingUrl));
+  ALL_SRCS.forEach(src => poolCards(src).forEach(card => {
+    const url = cardListingUrl(card);
+    if (url && (allState.judgedUrls.has(url) || busy.has(url))) return;
+    entries.push({ src, card, key: allKey(src, card), ...allEval(card, src) });
+  }));
+  entries.sort(allCompare);
+  // ARとRTに同じ出品があれば1枚だけ（評価の高い方）
+  const seen = new Set();
+  const uniq = entries.filter(e => {
+    const url = cardListingUrl(e.card);
+    if (!url) return true;
+    if (seen.has(url)) return false;
+    seen.add(url);
+    return true;
+  });
+  const shown = uniq.filter(e => !e.back);
+  const back = uniq.filter(e => e.back);
+  let main = allState.showBack ? shown.concat(back) : shown;
+  // 上スワイプ（あとで）したカードは後ろへ（した順）
+  if (allState.skip.length) {
+    const byKey = new Map(main.map(e => [e.key, e]));
+    allState.skip = allState.skip.filter(k => byKey.has(k));
+    const skipSet = new Set(allState.skip);
+    main = main.filter(e => !skipSet.has(e.key)).concat(allState.skip.map(k => byKey.get(k)));
+  }
+  // いま一番上のカードは、読み込みが届いて順番が変わっても一番上のまま
+  if (allState.topKey) {
+    const i = main.findIndex(e => e.key === allState.topKey);
+    if (i > 0) main.unshift(main.splice(i, 1)[0]);
+  }
+  return { main, shown, back };
+}
+
+function allBuildEl(e) {
+  let el;
+  if (e.src === "furima") {
+    el = buildFurimaCardEl(e.card);
+    if (e.past) {
+      el.classList.add("card--priority");
+      const first = Array.from(el.children).find(n => !n.classList.contains("swipe-flag"));
+      if (first) first.insertAdjacentHTML("beforebegin", `<div class="priority-band"></div>`);
+    }
+  } else {
+    // ⭐優先の帯は出さず、前に仕入れたASINだけ同じ帯で知らせる
+    el = buildCardEl({ ...e.card, priority: e.past, priority_reason: e.past ? "仕入れ実績あり" : "" });
+  }
+  const band = el.querySelector(".priority-band");
+  if (band && e.past) band.innerHTML = `🔁 仕入れ実績あり<span class="priority-band-reason">同じ商品を前に仕入れています</span>`;
+  const name = el.querySelector(".card-name");
+  if (name) {
+    name.insertAdjacentHTML("afterbegin",
+      `<span class="src-chip src-${e.src}">${ALL_SRC_LABEL[e.src]}</span>${e.back ? `<span class="back-chip">裏：${escapeHtml(e.back)}</span>` : ""}`);
+  }
+  el.dataset.all = "1";
+  el.dataset.src = e.src;
+  el.dataset.key = e.key;
+  return el;
+}
+
+function renderAllStack() {
+  if (!els.allStack) return;
+  els.allStack.querySelectorAll(".card").forEach(c => c.remove());
+  const { main, shown, back } = allOrdered();
+  const shownLeft = main.filter(e => !e.back).length;
+  els.allProgressLabel.textContent = `済 ${allState.done}・残 ${shownLeft}${allState.showBack ? `＋裏 ${main.length - shownLeft}` : ""}`;
+  const counts = {};
+  shown.forEach(e => { counts[e.tier] = (counts[e.tier] || 0) + 1; });
+  const pastN = shown.filter(e => e.past).length;
+  els.allSummary.innerHTML = ALL_TIERS.filter(t => counts[t])
+    .map(t => `${t === "品切れぎみ" ? "品切れ" : t} <b>${counts[t]}</b>`).join("・")
+    + (pastN ? `（うち仕入れ実績あり ${pastN}）` : "")
+    + (allState.loading ? " ⟳読み込み中" : "");
+  els.allBackBtn.classList.toggle("hidden", back.length === 0);
+  els.allBackBtn.textContent = allState.showBack ? `裏を隠す（裏 ${back.length}枚）` : `裏 ${back.length}枚を見る`;
+  allUpdateUndoBtn();
+  if (!main.length) {
+    allState.topKey = null;
+    els.allEmpty.textContent = allState.loading ? "読み込み中…"
+      : back.length ? `表のカードは全部見終わりました。お疲れさまでした（裏 ${back.length}枚は下のボタンで見られます）`
+      : "判定待ちの商品はありません。お疲れさまでした。";
+    els.allEmpty.style.display = "block";
+    return;
+  }
+  els.allEmpty.style.display = "none";
+  allState.topKey = main[0].key;
+  const visible = main.slice(0, 3).reverse();
+  visible.forEach((e, i) => {
+    const el = allBuildEl(e);
+    hydrateItemPhotos(el);
+    const depthFromTop = visible.length - 1 - i;
+    el.style.zIndex = String(100 - depthFromTop);
+    el.style.transform = `scale(${1 - depthFromTop * 0.04}) translateY(${depthFromTop * 10}px)`;
+    if (depthFromTop === 0) attachSwipe(el, e.card, e.src);
+    els.allStack.appendChild(el);
+  });
+}
+
+function allUpdateUndoBtn() {
+  if (!els.allUndoBtn) return;
+  const lastKey = ALL_LAST_REJECTED_KEY[allState.lastSrc];
+  els.allUndoBtn.disabled = !(lastKey && state[lastKey]);
+}
+
+// 元のタブの山が変わるたびに呼ばれる。指でカードを動かしている最中は終わるまで待つ
+let allRefreshTimer = null;
+function refreshAllIfVisible() {
+  if (!isAllView()) return;
+  if (els.allStack.querySelector(".card.dragging, .card.flying")) {
+    clearTimeout(allRefreshTimer);
+    allRefreshTimer = setTimeout(refreshAllIfVisible, 300);
+    return;
+  }
+  renderAllStack();
+}
+
+// 上スワイプ＝あとで（山の後ろへ）／下スワイプ＝あとでにしたカードを戻す（無ければ一番後ろのカードを上へ）
+function finishAllVerticalSwipe(el, card, direction, src) {
+  const key = allKey(src, card);
+  el.classList.add("flying");
+  el.style.transform = `translateY(${direction === "up" ? -window.innerHeight : window.innerHeight}px)`;
+  el.style.opacity = "0";
+  setTimeout(() => {
+    el.remove();
+    if (direction === "up") {
+      allState.skip = allState.skip.filter(k => k !== key).concat(key);
+      allState.topKey = null;
+    } else if (allState.skip.length) {
+      const k = allState.skip.pop();
+      allState.topKey = k;
+    } else {
+      const { main } = allOrdered();
+      if (main.length > 1) allState.topKey = main[main.length - 1].key;
+    }
+    renderAllStack();
+  }, 220);
+}
+
+// 3つのタブのカードをまとめて読む（届いたものから山に混ぜる。一番上のカードは入れ替えない）
+async function loadAll() {
+  allState.skip = [];
+  allState.loading = 3;
+  renderAllStack();
+  const done = () => { allState.loading = Math.max(0, allState.loading - 1); refreshAllIfVisible(); };
+  await Promise.all([loadCards(), loadRtCards(), loadFurimaCards()].map(p => p.catch(() => {}).finally(done)));
+}
+
+// 全部タブのカードのボタン（コピー・出品制限・型番通報・型番除外・価格の再調査・Keepa再読込・ASIN修正）
+function allFindCard(node) {
+  const cardEl = node.closest(".card");
+  if (!cardEl) return null;
+  const src = cardEl.dataset.src;
+  const key = cardEl.dataset.key;
+  const card = poolCards(src).find(c => allKey(src, c) === key);
+  return card ? { src, card } : null;
+}
+els.allStack.addEventListener("click", handleCopyClick);
+els.allStack.addEventListener("click", handleCheckRestrictionClick);
+els.allStack.addEventListener("click", handleReportModelClick);
+els.allStack.addEventListener("click", handleExcludeFurimaModelClick);
+els.allStack.addEventListener("click", handleKeepaReload);
+els.allStack.addEventListener("click", e => {
+  const btn = e.target.closest(".recheck-price-btn, .link-asin-fix");
+  if (!btn) return;
+  e.stopPropagation();
+  const found = allFindCard(btn);
+  if (!found) return;
+  const { src, card } = found;
+  if (btn.classList.contains("link-asin-fix")) { openAsinFix(card, src); return; }
+  const rerender = () => rerenderSource(src);
+  if (src === "furima") recheckFurimaPrice(btn, () => card, rerender);
+  else recheckHitsPrice(btn, () => card, rerender, "hits");
+});
+
 // ---------- タブ切り替え ----------
 
 const VIEWS = {
+  all:     { el: els.allView,     load: loadAll },
   review:  { el: els.reviewView,  load: loadCards },
   archive: { el: els.archiveView, load: loadArchive },
   rt:      { el: els.rtView,      load: loadRtCards },
@@ -2937,6 +3293,15 @@ els.tabs.forEach(tab => {
   });
 });
 
+// 2026-12-24：元のAR・RT・FRタブは普段隠し、「元 ▾」で出し入れする
+const OLD_VIEWS = ["review", "rt", "furima"];
+const tabsNav = document.querySelector(".tabs");
+document.getElementById("tab-more").addEventListener("click", () => {
+  const open = !tabsNav.classList.contains("show-old");
+  tabsNav.classList.toggle("show-old", open);
+  document.getElementById("tab-more").textContent = open ? "元 ▴" : "元 ▾";
+});
+
 els.sortSelect.addEventListener("change", () => {
   state.sort = els.sortSelect.value;
   loadCards();
@@ -2948,6 +3313,11 @@ els.furimaAccountSelect.addEventListener("change", () => {
 });
 
 els.undoBtn.addEventListener("click", () => undoLastReject("amacari"));
+els.allUndoBtn.addEventListener("click", () => { if (allState.lastSrc) undoLastReject(allState.lastSrc); });
+els.allBackBtn.addEventListener("click", () => {
+  allState.showBack = !allState.showBack;
+  renderAllStack();
+});
 document.getElementById("priority-jump-btn").addEventListener("click", () => jumpToPriority("amacari"));
 document.getElementById("rt-priority-jump-btn").addEventListener("click", () => jumpToPriority("rt"));
 els.furimaUndoBtn.addEventListener("click", () => undoLastReject("furima"));
@@ -2957,12 +3327,10 @@ els.rsUndoBtn.addEventListener("click", () => undoLastReject("rs"));
 
 document.getElementById("reason-cancel-btn").addEventListener("click", () => {
   const src = state.pendingRejectSource;
+  const card = state.pendingReject;
   closeReasonModal();
-  if (src === "furima") renderFurimaStack();
-  else if (src === "desc") renderDescStack();
-  else if (src === "rt") renderRtStack();
-  else if (src === "rs") renderRsStack();
-  else renderStack();
+  if (card) returnCardToTop(card, src);
+  else rerenderSource(src);
 });
 
 // ---------- ユーティリティ ----------
@@ -3931,6 +4299,11 @@ document.getElementById("plan-refresh").addEventListener("click", () => loadPlan
 
 // 画面を切り替える（タブのload＝再読み込みはしない。並べ替えた山を崩さないため）
 function showViewNoLoad(view) {
+  // プランから元のAR・RTタブへ飛ぶときは、元のタブを出しておく（どのタブにいるか分かるように）
+  if (OLD_VIEWS.includes(view)) {
+    tabsNav.classList.add("show-old");
+    document.getElementById("tab-more").textContent = "元 ▴";
+  }
   els.tabs.forEach(t => t.classList.toggle("active", t.dataset.view === view));
   Object.entries(VIEWS).forEach(([key, v]) => v.el.classList.toggle("hidden", key !== view));
   window.scrollTo(0, 0);
@@ -4531,6 +4904,7 @@ if ("serviceWorker" in navigator) {
   // PWAとして必要最小限：オフラインキャッシュは行わずホーム画面追加対応のみ
 }
 
-loadCards();
+// 2026-12-24：起動時は全部タブ（AR・RT・FRをまとめて読む）
+loadAll();
 refreshPendingPurchaseBadge();
 refreshRtAlert();
