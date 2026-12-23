@@ -1245,7 +1245,7 @@ function buildCardEl(card) {
         ${formatKakeBox(card.amazon_price, unitPrice(card))}
       </div>
       <div class="card-grid">
-        <div><span>Amazon価格</span><span class="price-val" data-price="${card.amazon_price}">${formatYen(card.amazon_price)}</span><button class="recheck-price-btn no-swipe" data-row="${card.row}" data-asin="${escapeAttr(card.asin)}" data-model="${escapeAttr(card.model)}" aria-label="価格を再調査">🔄</button></div>
+        <div><span>Amazon価格</span><span class="price-val" data-price="${card.amazon_price}">${formatYen(card.amazon_price)}</span><button class="recheck-price-btn no-swipe" data-row="${card.row}" data-asin="${escapeAttr(card.asin)}" data-model="${escapeAttr(card.model)}" aria-label="価格を再調査">🔄</button>${priceDateHtml(card.price_date)}</div>
         <div><span>価格</span>${formatYen(card.mercari_price)}</div>
         <div><span>損益分岐点</span>${formatYen(card.pmax)}</div>
         <div><span>利益額${setN > 1 ? "（1個）" : ""}</span>${formatYen(actualProfit)}</div>
@@ -1481,7 +1481,7 @@ function buildFurimaCardEl(card) {
         ${formatKakeBox(card.amazon_price, card.price)}
       </div>
       <div class="card-grid">
-        <div><span>Amazon価格</span><span class="price-val" data-price="${card.amazon_price}">${formatYen(card.amazon_price)}</span><button class="recheck-price-btn no-swipe" data-row="${card.row}" data-asin="${escapeAttr(card.asin)}" data-model="${escapeAttr(card.model)}" aria-label="価格を再調査">🔄</button></div>
+        <div><span>Amazon価格</span><span class="price-val" data-price="${card.amazon_price}">${formatYen(card.amazon_price)}</span><button class="recheck-price-btn no-swipe" data-row="${card.row}" data-asin="${escapeAttr(card.asin)}" data-model="${escapeAttr(card.model)}" aria-label="価格を再調査">🔄</button>${priceDateHtml(card.price_date)}</div>
         <div><span>交渉金額（1割）</span>${formatYen(fNego10.negotiatedPrice)}</div>
         <div><span>損益分岐点</span>${formatYen(card.breakeven)}</div>
         <div><span>交渉利益（1割）</span>${formatYen(fNego10.profit)}</div>
@@ -1525,6 +1525,21 @@ function recalcFurimaWithNewPrice(card, newPrice) {
   return { amazon_price: newPrice, breakeven, real_profit: realProfit, margin, roi };
 }
 
+// 2026-12-24：カードのAmazon価格をいつ調べたか（hits T列＝list.jsonのupdated、入念調査・🔄で今日に）。
+// 値段が取れずランクだけ取れた時に日付が進んで古い値段が新しく見えていたのを直したので、ここに出す。
+// PRICE_DATE_OLD_DAYS 日以上前は赤。古い行（T列が空）は何も出さない。
+const PRICE_DATE_OLD_DAYS = 7;
+function tokyoYmd(d) {
+  return new Date(d.getTime() + 9 * 3600 * 1000).toISOString().slice(0, 10);
+}
+function priceDateHtml(ymd) {
+  if (!ymd || !/^\d{4}-\d{2}-\d{2}$/.test(ymd)) return "";
+  const today = tokyoYmd(new Date());
+  const days = Math.round((Date.parse(today) - Date.parse(ymd)) / 86400000);
+  const md = Number(ymd.slice(5, 7)) + "/" + Number(ymd.slice(8, 10));
+  const label = days <= 0 ? "今日時点" : md + "時点";
+  return `<span class="price-date${days >= PRICE_DATE_OLD_DAYS ? " old" : ""}" title="このAmazon価格を調べた日">${label}</span>`;
+}
 // 2026-09-11：手入力での価格編集は「利益少ない」に見える商品をわざわざ調べ直す
 // 手間が大きく結局そのまま却下されがちだったため廃止し、その場でSP-APIから
 // 最新のAmazon価格を取得するボタンに置き換えた（GAS側でprice_recheck_queue
@@ -1554,6 +1569,7 @@ async function recheckHitsPrice(btn, findCard, rerender, kind) {
     const before = Number(card.amazon_price);
     const upd = recalcWithNewPrice(card, data.price);
     Object.assign(card, upd);
+    if (kind === "hits") card.price_date = tokyoYmd(new Date());  // GAS側でT列も今日になる
     await gasPost("updateAmazonPrice", { row, kind, ...upd });
     rerender();
     // 価格が同じだと画面が何も変わらず、押せていないように見えるので結果を出す

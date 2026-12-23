@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         フリマウォッチ タイムライン 検知ロガー
 // @namespace    http://tampermonkey.net/
-// @version      3.12
+// @version      3.13
 // @description  商品ページ・公式商品ページを別タブで開く＆モノトレーサーボタン追加＆マッチした行をASIN・型番・実利益率付きでローカルサーバーに無条件でログ記録＆1時間ごとに自動リロード＆登録元タグ(プレミアム/既存リピート/通常)をmemoから抽出して送信(2026-11-12・アカウント統合対応)＆商品カテゴリ(categoryName1/2/3)も送信(2026-11-13・ガンプラ/トレカ等の誤マッチ判定精度向上)＆停止検知用ハートビート送信(2026-11-17)＆出品ごとに記録(2026-12-17)
 // @match        https://www.furimawatch.net/*
 // @grant        none
@@ -95,6 +95,7 @@
     // 2026-12-18追加（v3.7）：PSA10（ポケカのオリパ）・LC3117（互換インク）・MINI8（チェキ）・SAKURA2026（スタバのボトル）
     // 2026-12-22追加（v3.11）：WATCH5（時計バンド）・PRO.2（園芸用品）
     // 2026-12-23追加（v3.12）：UA53BT（ユニオンアリーナのカード）
+    // 2026-12-24追加（v3.13）：JB64・JB74で始まる型番（ジムニーの車種名。JB64/74・JB64W/74W 等。下の isNoise で前方一致）
     // 2026-12-20追加（v3.9）：型番通報の13型番（アイドルグループ名・靴・バイク・ドラマの巻表記など。仕入れ実績なし）
     const NOISE_MODELS = new Set(`
         7COLORS 9124B A1306 AK-69 AL-300 ATK68 BD-RXL100GB BK1179 BLUETOOTH2.0 BLUETOOTH4.0 BLUETOOTH5.49
@@ -135,6 +136,7 @@
         const m = (model || '').trim().toUpperCase();
         if (!m) return false;
         if (NOISE_MODELS.has(m)) return true;
+        if (/^JB[67]4/.test(m)) return true;  // ジムニーの車種名（v3.13）
         // 「EPS-23ES用」「CN-R330D 対応 バックカメラ」＝その型番で使う別の商品。
         // 「型番 未使用」の「用」を拾わないよう、型番の直後だけを見る。
         const n = (name || '').normalize('NFKC').toUpperCase();

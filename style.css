@@ -1385,3 +1385,7 @@ body {
 .priority-band, .thinfast-band, .watch-band, .plan-band { padding: 4px 10px; font-size: .8rem; }
 .all-summary { margin: -6px 0 4px; font-size: 11px; }
 #all-view .toolbar { margin-bottom: 4px; }
+
+/* 2026-12-24：Amazon価格を調べた日（7日以上前は赤） */
+.card-grid .price-date { color: #999; font-size: 9.5px; margin-left: 2px; }
+.card-grid .price-date.old { color: #c0392b; font-weight: 700; }
