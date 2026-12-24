@@ -3626,8 +3626,6 @@ function renderDashboard(d) {
     dashHealthHtml(m),
   ].join("");
   document.querySelectorAll("#dash-body .dash-chart").forEach(dashAttachTips);
-  const cashBtn = document.getElementById("money-cash-save");
-  if (cashBtn) cashBtn.addEventListener("click", saveMoneyCash);
 }
 
 // --- お金の地図（2026-12-24）：いまお金がどこに・いくら・いつ戻るか ---
@@ -3638,9 +3636,8 @@ const MONEY_TARGET_CAPITAL = 1300000;
 function dashMoneyMapHtml(m) {
   const mm = m.d.money;
   if (!mm || mm.pending == null) return "";
-  const cash = mm.cash && Number.isFinite(mm.cash.amount) ? mm.cash.amount : null;
+  // 2026-12-24：仕入れはカード払いなので手元の現金は数えない（本人）。現金の入力欄も出さない
   const parts = [
-    { key: "cash", label: "手元の現金", v: cash || 0, cls: "is-cash" },
     { key: "pending", label: "Amazonの入金待ち", v: mm.pending, cls: "is-pending" },
     { key: "sell", label: "在庫（販売中）", v: mm.stockSellCost, cls: "is-sell" },
     { key: "inb", label: "在庫（納品中）", v: mm.stockInbCost, cls: "is-inb" },
@@ -3651,9 +3648,8 @@ function dashMoneyMapHtml(m) {
     `<span class="money-seg ${p.cls}" style="width:${(p.v / total * 100).toFixed(1)}%" title="${p.label} ${dashYen(p.v)}"></span>`).join("") : "";
   const legend = parts.map(p => `
     <tr><th><span class="money-dot ${p.cls}"></span>${p.label}</th>
-      <td><b>${p.key === "cash" && cash == null ? "未入力" : dashYen(p.v)}</b></td>
+      <td><b>${dashYen(p.v)}</b></td>
       <td class="money-note">${
-        p.key === "cash" ? (cash != null ? `${dashMd(mm.cash.at.slice(0, 10))}に入力` : "下の欄で入れてください") :
         p.key === "pending" ? (mm.nextDate ? `${dashMd(mm.nextDate)}に振込手続き` : "") :
         p.key === "sell" ? `仕入れ額。売れ残り（赤・橙）${dashYen(mm.stockSlowCost)}` :
         p.key === "inb" ? "仕入れ額" :
@@ -3669,41 +3665,18 @@ function dashMoneyMapHtml(m) {
     <section class="dash-card">
       <h3 class="dash-title">お金の地図（いまお金がどこにあるか）</h3>
       <div class="dash-hero-row"><span class="dash-hero-value">${dashYen(total)}</span>
-        <span class="dash-hero-goal">${cash == null ? "（現金を入れると全体になります）" : "全部で"}</span></div>
+        <span class="dash-hero-goal">仕入れに回っているお金</span></div>
       <div class="money-bar">${bar}</div>
       <table class="rt-log-table money-table"><tbody>${legend}</tbody></table>
-      <div class="money-cash">
-        <input id="money-cash-input" type="number" inputmode="numeric" placeholder="手元の現金（円）" value="${cash != null ? cash : ""}">
-        <button id="money-cash-save" class="btn-small">保存</button>
-        <span class="money-note">週1回くらい（仕入れに使える現金。口座＋手元）</span>
-      </div>
       ${backRows ? `<h4 class="stock-subtitle">在庫が売れて戻る見込み（売れる目安で分けた）</h4>
       <table class="rt-log-table money-table"><tbody>${backRows}</tbody></table>` : ""}
       <p class="dash-sub">目標の月30万円には、回転するお金が約${dashCompact(MONEY_TARGET_CAPITAL)}円いる計算（今の1個の数字で）。${
-        cash == null ? "" : gap > 0 ? `いまは約${dashCompact(gap)}円足りない状態。` : "いまの全体で足りています。"
+        gap > 0 ? `いまは約${dashCompact(total)}円なので、あと約${dashCompact(gap)}円分を回す必要があります。` : "いまの規模で届く計算です。"
       }直近30日のAmazonからの入金 ${dashYen(mm.paid30)}${recent ? `（${recent}）` : ""}。戻る見込みは今のカートで売った時の手取り（カートが無い分は仕入れ値）で、入金は売れてから最大14日後。${esc0(mm.updated)}更新。</p>
     </section>`;
 }
 function esc0(v) {
   return String(v == null ? "" : v).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-}
-async function saveMoneyCash() {
-  const inp = document.getElementById("money-cash-input");
-  const btn = document.getElementById("money-cash-save");
-  const v = Math.round(Number(String(inp.value).replace(/[,，円¥\s]/g, "")));
-  if (!Number.isFinite(v) || v < 0) { alert("金額を数字で入れてください"); return; }
-  btn.disabled = true;
-  btn.textContent = "保存中…";
-  try {
-    const res = await gasPost("setCash", { amount: v });
-    const r = await res.json();
-    if (r.error) throw new Error(r.error);
-    await loadLog(true);
-  } catch (e) {
-    alert("保存できませんでした：" + e.message);
-    btn.disabled = false;
-    btn.textContent = "保存";
-  }
 }
 
 // --- ① 目標（ヒーロー） ---
