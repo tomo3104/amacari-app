@@ -3613,6 +3613,7 @@ function renderDashboard(d) {
     `集計 ${d.generatedAt}（10分ごとに更新・↻で今すぐ）` + ((d.errors || []).length ? ` ／ 一部読めませんでした：${d.errors.join("、")}` : "");
   document.getElementById("dash-body").innerHTML = [
     dashHeroHtml(m),
+    dashMoneyMapHtml(m),
     dashStockHtml(m),
     dashMoneyHtml(m),
     dashActualHtml(m),
@@ -3625,6 +3626,84 @@ function renderDashboard(d) {
     dashHealthHtml(m),
   ].join("");
   document.querySelectorAll("#dash-body .dash-chart").forEach(dashAttachTips);
+  const cashBtn = document.getElementById("money-cash-save");
+  if (cashBtn) cashBtn.addEventListener("click", saveMoneyCash);
+}
+
+// --- お金の地図（2026-12-24）：いまお金がどこに・いくら・いつ戻るか ---
+// asin-tools/money_map.py が毎晩「お金の地図」シートに書く（入金待ち・在庫・未着）。手元の現金だけ本人が入れる。
+// 目標（月30万）に要る回転資金の目安：今の1個の数字（仕入れ値 約2,600円・仕入れ→売れて入金まで約55日・
+// 実利益 約1,100〜1,300円/個 ＝ 月約230〜270個）から 2,600×270×55÷30 ≒ 130万（12/24に本人へ出した数字）。
+const MONEY_TARGET_CAPITAL = 1300000;
+function dashMoneyMapHtml(m) {
+  const mm = m.d.money;
+  if (!mm || mm.pending == null) return "";
+  const cash = mm.cash && Number.isFinite(mm.cash.amount) ? mm.cash.amount : null;
+  const parts = [
+    { key: "cash", label: "手元の現金", v: cash || 0, cls: "is-cash" },
+    { key: "pending", label: "Amazonの入金待ち", v: mm.pending, cls: "is-pending" },
+    { key: "sell", label: "在庫（販売中）", v: mm.stockSellCost, cls: "is-sell" },
+    { key: "inb", label: "在庫（納品中）", v: mm.stockInbCost, cls: "is-inb" },
+    { key: "arr", label: "まだ届いていない仕入れ", v: mm.arrCost, cls: "is-arr" },
+  ];
+  const total = parts.reduce((s, p) => s + (p.v || 0), 0);
+  const bar = total > 0 ? parts.filter(p => p.v > 0).map(p =>
+    `<span class="money-seg ${p.cls}" style="width:${(p.v / total * 100).toFixed(1)}%" title="${p.label} ${dashYen(p.v)}"></span>`).join("") : "";
+  const legend = parts.map(p => `
+    <tr><th><span class="money-dot ${p.cls}"></span>${p.label}</th>
+      <td><b>${p.key === "cash" && cash == null ? "未入力" : dashYen(p.v)}</b></td>
+      <td class="money-note">${
+        p.key === "cash" ? (cash != null ? `${dashMd(mm.cash.at.slice(0, 10))}に入力` : "下の欄で入れてください") :
+        p.key === "pending" ? (mm.nextDate ? `${dashMd(mm.nextDate)}に振込手続き` : "") :
+        p.key === "sell" ? `仕入れ額。売れ残り（赤・橙）${dashYen(mm.stockSlowCost)}` :
+        p.key === "inb" ? "仕入れ額" :
+        `${mm.arrUnits}個・直近60日の仕入れ${mm.arrOldUnits ? `。<b class="dash-down">31日以上たって未着 ${mm.arrOldUnits}個 ${dashYen(mm.arrOldCost)}</b>` : ""}`
+      }</td></tr>`).join("");
+  const b = mm.back || {};
+  const backRows = ["2週間以内", "1か月以内", "2か月以内", "2か月より先", "目安なし"]
+    .filter(k => b[k] && b[k].cost > 0)
+    .map(k => `<tr><th>${k}</th><td><b>${dashYen(b[k].amount)}</b></td><td class="money-note">仕入れ額 ${dashYen(b[k].cost)}</td></tr>`).join("");
+  const recent = (mm.recent || []).slice(0, 4).map(r => `${dashMd(r.date)} ${dashYen(r.amount)}`).join("・");
+  const gap = MONEY_TARGET_CAPITAL - total;
+  return `
+    <section class="dash-card">
+      <h3 class="dash-title">お金の地図（いまお金がどこにあるか）</h3>
+      <div class="dash-hero-row"><span class="dash-hero-value">${dashYen(total)}</span>
+        <span class="dash-hero-goal">${cash == null ? "（現金を入れると全体になります）" : "全部で"}</span></div>
+      <div class="money-bar">${bar}</div>
+      <table class="rt-log-table money-table"><tbody>${legend}</tbody></table>
+      <div class="money-cash">
+        <input id="money-cash-input" type="number" inputmode="numeric" placeholder="手元の現金（円）" value="${cash != null ? cash : ""}">
+        <button id="money-cash-save" class="btn-small">保存</button>
+        <span class="money-note">週1回くらい（仕入れに使える現金。口座＋手元）</span>
+      </div>
+      ${backRows ? `<h4 class="stock-subtitle">在庫が売れて戻る見込み（売れる目安で分けた）</h4>
+      <table class="rt-log-table money-table"><tbody>${backRows}</tbody></table>` : ""}
+      <p class="dash-sub">目標の月30万円には、回転するお金が約${dashCompact(MONEY_TARGET_CAPITAL)}円いる計算（今の1個の数字で）。${
+        cash == null ? "" : gap > 0 ? `いまは約${dashCompact(gap)}円足りない状態。` : "いまの全体で足りています。"
+      }直近30日のAmazonからの入金 ${dashYen(mm.paid30)}${recent ? `（${recent}）` : ""}。戻る見込みは今のカートで売った時の手取り（カートが無い分は仕入れ値）で、入金は売れてから最大14日後。${esc0(mm.updated)}更新。</p>
+    </section>`;
+}
+function esc0(v) {
+  return String(v == null ? "" : v).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+}
+async function saveMoneyCash() {
+  const inp = document.getElementById("money-cash-input");
+  const btn = document.getElementById("money-cash-save");
+  const v = Math.round(Number(String(inp.value).replace(/[,，円¥\s]/g, "")));
+  if (!Number.isFinite(v) || v < 0) { alert("金額を数字で入れてください"); return; }
+  btn.disabled = true;
+  btn.textContent = "保存中…";
+  try {
+    const res = await gasPost("setCash", { amount: v });
+    const r = await res.json();
+    if (r.error) throw new Error(r.error);
+    await loadLog(true);
+  } catch (e) {
+    alert("保存できませんでした：" + e.message);
+    btn.disabled = false;
+    btn.textContent = "保存";
+  }
 }
 
 // --- ① 目標（ヒーロー） ---

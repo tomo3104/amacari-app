@@ -1389,3 +1389,22 @@ body {
 /* 2026-12-24：Amazon価格を調べた日（7日以上前は赤） */
 .card-grid .price-date { color: #999; font-size: 9.5px; margin-left: 2px; }
 .card-grid .price-date.old { color: #c0392b; font-weight: 700; }
+
+/* 2026-12-24：お金の地図（ログタブ） */
+.money-bar { display: flex; height: 14px; border-radius: 7px; overflow: hidden; background: #eee; margin: 8px 0 6px; }
+.money-seg { display: block; height: 100%; }
+.money-dot { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+.is-cash { background: #2e7d32; }
+.is-pending { background: #1e88e5; }
+.is-sell { background: #f9a825; }
+.is-inb { background: #fbc02d; opacity: .6; }
+.is-arr { background: #8d6e63; }
+.money-table th, .money-table td { vertical-align: top; }
+.money-table tbody th { text-align: left; white-space: nowrap; font-weight: 400; }
+.money-table td { text-align: right; white-space: nowrap; }
+.money-table td.money-note { text-align: left; white-space: normal; }
+.money-note { color: #777; font-size: 11px; }
+.money-cash { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin: 8px 0 4px; }
+.money-cash input { font-size: 16px; width: 150px; padding: 4px 6px; border: 1px solid #ccc; border-radius: 6px; }
+.money-cash button { font-size: 14px; padding: 5px 12px; border: 0; border-radius: 6px; background: #2e7d32; color: #fff; }
+.money-cash button:disabled { opacity: .5; }
