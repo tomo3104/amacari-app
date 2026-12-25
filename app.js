@@ -1231,6 +1231,7 @@ function buildCardEl(card) {
         <button class="link-btn link-asin-fix no-swipe" data-row="${card.row}">ASIN修正</button>
       </div>
       ${setNoteHtml(card)}
+      ${thinOkHtml(card)}
       ${buyVerdictHtml(card, actualProfit, amazonPriceNum)}
       ${formatQsLine(card)}
       <div class="card-highlight">
@@ -1371,6 +1372,49 @@ function roiNeedHtml(card) {
   const ok = r.level === "great" || r.level === "ok";
   return `<span class="roi-need ${ok ? "roi-need-ok" : "roi-need-ng"}">合格 ${need}%以上</span>`;
 }
+// 2026-12-26：「薄利・速い：でも買ってOK」の帯。本人：「薄利でも30日以内に売れれば月58%、が自分の意識に無く、
+// 無意識に薄利を避けてしまう。この情報を植え付けないとまた避ける」「〇〇%増えると書いてあると意識する」。
+// ROI 60%未満・売れる目安30日以内・ランクS〜B（合格）のカードだけに出す。数字は
+//   この商品：1か月で約○%増える（recoveryCalc の power ＝ 1万円を30日使って残る額 → %）
+//   実績：答え合わせ_1年 の「〜60%・30日以内」の枠（毎晩更新。ダッシュボードから読み、この端末に保存）
+const THIN_OK_ROI = 60, THIN_OK_DAYS = 30;
+const RR_YEAR_KEY = "amacari_rr_year";
+let RR_THIN_FAST = null;
+try { RR_THIN_FAST = JSON.parse(localStorage.getItem(RR_YEAR_KEY) || "null"); } catch (e) {}
+function applyRankReview(rr) {
+  const rows = rr && rr.year && rr.year.rows;
+  if (!rows || !rows.length) return;
+  const cell = (rb, db) => rows.find(r => r["想定ROI"] === rb && r["売れるまで"] === db);
+  const tf = cell("〜60%", "30日以内"), rs = cell("100%〜", "61日〜");
+  if (!tf || !(Number(tf["個数"]) > 0)) return;
+  RR_THIN_FAST = {
+    pct: Math.round(Number(tf["お金の増え方（1か月あたり）"]) * 100), n: Number(tf["個数"]),
+    slowPct: rs && Number(rs["個数"]) > 0 ? Math.round(Number(rs["お金の増え方（1か月あたり）"]) * 100) : null,
+    at: Date.now(),
+  };
+  try { localStorage.setItem(RR_YEAR_KEY, JSON.stringify(RR_THIN_FAST)); } catch (e) {}
+}
+async function refreshRankReviewStats() {
+  if (RR_THIN_FAST && Date.now() - (RR_THIN_FAST.at || 0) < 12 * 3600 * 1000) return;
+  try {
+    const d = await gasFetch("dashboard");
+    if (d && !d.error) applyRankReview(d.rankReview);
+  } catch (e) {}
+}
+function thinOkHtml(card) {
+  const q = card.qs;
+  const days = (q && q.days !== null && q.days !== undefined && q.days !== "") ? Number(q.days) : null;
+  if (days === null || !Number.isFinite(days) || days > THIN_OK_DAYS) return "";
+  if (q.buybox === "なし" || planAmazonBlocks(q)) return "";
+  const pmax = Number(card.pmax), unit = unitPrice(card);
+  if (!(pmax > 0) || !(unit > 0)) return "";
+  if ((pmax - unit) / unit * 100 >= THIN_OK_ROI) return "";
+  const r = recoveryCalc(card, days);
+  if (!r || !(r.level === "great" || r.level === "ok")) return "";
+  const s = RR_THIN_FAST;
+  const ev = s && s.n ? `過去の同じ枠（薄利・30日以内）${s.n}個の実績は月${s.pct}%${s.slowPct != null && s.slowPct < s.pct ? `。ROIが高くて遅い商品（月${s.slowPct}%）より増えた` : ""}` : "";
+  return `<div class="thinok-band"><b>🔄 薄利・速い：でも買ってOK</b><span>このお金は1か月で約${Math.round(r.power / 100)}%増える${ev ? `<br>${ev}` : ""}</span></div>`;
+}
 function buyVerdictHtml(card, profit, amazonPrice) {
   const v = buyVerdict(card, profit, amazonPrice);
   if (!v) return "";
@@ -1467,7 +1511,7 @@ function buildFurimaCardEl(card) {
   // 2026-12-17：AR/RTと同じランク（S〜D）と販売数。フリマのカードは損益分岐点・価格の項目名が違うので合わせる
   const fRankCard = { ...card, pmax: fBreakeven, mercari_price: fPriceNum, _noSet: true };
   const rankHtml = card.asin && fBreakeven > 0 && fPriceNum > 0
-    ? buyVerdictHtml(fRankCard, fBreakeven - fPriceNum, fAmazonPrice) + formatQsLine(fRankCard) : "";
+    ? thinOkHtml(fRankCard) + buyVerdictHtml(fRankCard, fBreakeven - fPriceNum, fAmazonPrice) + formatQsLine(fRankCard) : "";
 
   const fNego10 = fNegotiationAt(0.9); // 1割引き
   const fNego20 = fNegotiationAt(0.8); // 2割引き
@@ -3531,6 +3575,7 @@ async function loadLog(fresh) {
     if (data.error) throw new Error(data.error);
     dashData = data;
     applyActualFactors(data.actual);
+    applyRankReview(data.rankReview);
     renderDashboard(data);
   } catch (e) {
     updated.textContent = "";
@@ -4424,6 +4469,7 @@ async function loadPlan(fresh) {
     const data = await gasFetch("dashboard", fresh === true ? { fresh: "1" } : undefined);
     if (data.error) throw new Error(data.error);
     dashData = data;
+    applyRankReview(data.rankReview);
     renderPlan();
   } catch (e) {
     updated.textContent = "";
@@ -5054,3 +5100,5 @@ if ("serviceWorker" in navigator) {
 loadAll();
 refreshPendingPurchaseBadge();
 refreshRtAlert();
+// 2026-12-26：「薄利・速い」の帯に出す実績（答え合わせ）を裏で読む。12時間に1回まで
+setTimeout(refreshRankReviewStats, 8000);
