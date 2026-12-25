@@ -1408,3 +1408,8 @@ body {
 .money-cash input { font-size: 16px; width: 150px; padding: 4px 6px; border: 1px solid #ccc; border-radius: 6px; }
 .money-cash button { font-size: 14px; padding: 5px 12px; border: 0; border-radius: 6px; background: #2e7d32; color: #fff; }
 .money-cash button:disabled { opacity: .5; }
+
+/* 2026-12-26：ROIの合格ライン（この商品の売れる目安でBランクに届くROI）。届いていれば緑・足りなければ赤 */
+.highlight-box .roi-need { display: block; font-size: 10px; font-weight: 700; margin-top: 1px; white-space: nowrap; }
+.highlight-box .roi-need-ok { color: #2e7d32; }
+.highlight-box .roi-need-ng { color: #c62828; }

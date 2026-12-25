@@ -1240,7 +1240,7 @@ function buildCardEl(card) {
         </div>
         <div class="highlight-box highlight-roi">
           <span class="label">ROI</span>
-          <span class="value">${formatPercent(actualRoi)}${roiTargetText}</span>
+          <span class="value">${formatPercent(actualRoi)}${roiTargetText}</span>${roiNeedHtml(card)}
         </div>
         ${formatKakeBox(card.amazon_price, unitPrice(card))}
       </div>
@@ -1349,6 +1349,27 @@ function buyVerdict(card, profit, amazonPrice) {
     return { rank: "C", cls: "v-nego", label: `${formatYen(r.target)}以下なら買い`, why: `あと${formatYen(cut)}（${Math.ceil(cut / Number(card.mercari_price) * 100)}%）値引き・今のままだと${r.net <= 0 ? "手残りなし" : `いつもの${r.times.toFixed(1)}倍`}・${back}` };
   }
   return { cls: "v-ng", label: "× 見送り", why: r.net <= 0 ? `手残りなし・2割引きでも届かない・${pTxt}` : `${facts}・2割引きでも届かない` };
+}
+// 2026-12-26：ROIの合格ライン（ユーザー：今の自分の状況でROIはどれくらいを基準にすればいいか）。
+// ROIは売れるまでの日数で必要な高さが変わる（月30万÷回転資金100万＝月30%のお金の増え方が要る）。
+// この商品の売れる目安で、Bランク（いつもの仕入れ＝お金の働き3,500円）に届くROIを、カードのROIと同じ
+// 「（損益分岐点−仕入れ値）÷仕入れ値」で出す。仕入れ値が recoveryCalc の target 以下になるROIなので、
+// 合格＝Bランク以上と同じ意味。本体がカート・カートなし・目安なしは出さない（ランクも？のため）
+function roiNeedHtml(card) {
+  const q = card.qs;
+  const days = (q && q.days !== null && q.days !== undefined && q.days !== "") ? Number(q.days) : null;
+  if (days === null || !Number.isFinite(days)) return "";
+  if (q.buybox === "なし" || planAmazonBlocks(q)) return "";
+  const pmax = Number(card.pmax), unit = unitPrice(card);
+  if (!(pmax > 0) || !(unit > 0)) return "";
+  if (days > VERDICT_OK_DAYS) return `<span class="roi-need roi-need-ng">合格なし（目安${days}日）</span>`;
+  const r = recoveryCalc(card, days);
+  if (!r) return "";
+  const tUnit = r.target / setQty(card);
+  if (!(tUnit > 0) || tUnit >= pmax) return `<span class="roi-need roi-need-ng">合格なし</span>`;
+  const need = Math.ceil((pmax - tUnit) / tUnit * 100);
+  const ok = r.level === "great" || r.level === "ok";
+  return `<span class="roi-need ${ok ? "roi-need-ok" : "roi-need-ng"}">合格 ${need}%以上</span>`;
 }
 function buyVerdictHtml(card, profit, amazonPrice) {
   const v = buyVerdict(card, profit, amazonPrice);
@@ -1476,7 +1497,7 @@ function buildFurimaCardEl(card) {
         </div>
         <div class="highlight-box highlight-roi">
           <span class="label">ROI</span>
-          <span class="value">${formatPercent(card.roi)}${fRoiTargetText}</span>
+          <span class="value">${formatPercent(card.roi)}${fRoiTargetText}</span>${card.asin && fBreakeven > 0 && fPriceNum > 0 ? roiNeedHtml(fRankCard) : ""}
         </div>
         ${formatKakeBox(card.amazon_price, card.price)}
       </div>
