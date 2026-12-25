@@ -3638,6 +3638,7 @@ function renderDashboard(d) {
     dashStockHtml(m),
     dashMoneyHtml(m),
     dashActualHtml(m),
+    dashRankReviewHtml(m),
     dashTodoHtml(m),
     dashLeverHtml(m),
     dashDailyHtml(m),
@@ -3696,6 +3697,62 @@ function dashMoneyMapHtml(m) {
       }直近30日のAmazonからの入金 ${dashYen(mm.paid30)}${recent ? `（${recent}）` : ""}。戻る見込みは今のカートで売った時の手取り（カートが無い分は仕入れ値）で、入金は売れてから最大14日後。${esc0(mm.updated)}更新。</p>
     </section>`;
 }
+// --- 答え合わせ（2026-12-26）：自分が買った商品の結果で、ROIと速さのどちらが効いているかを見る ---
+// 本人：「判断材料がないと薄利は仕入れに行きにくく、ついROIの高いものに手を出して回収に時間がかかり、値下げで消耗している」
+// asin-tools/rank_review.py が毎晩 売上管理スプレッドシートの「答え合わせ_1年」「答え合わせ_ランク」に書く（Code.gs readRankReview_）
+const RANK_REVIEW_MIN_UNITS = 10;   // グループの個数がこれ未満なら「まだ少ない」と添える
+function dashRankReviewHtml(m) {
+  const rr = m.d.rankReview;
+  if (!rr) return "";
+  const pct = v => (v === "" || v == null) ? "—" : `${Math.round(Number(v) * 100)}%`;
+  const cls = v => (v === "" || v == null) ? "" : Number(v) >= 0.5 ? "rr-good" : Number(v) >= 0.3 ? "rr-ok" : "rr-bad";
+  let year = "";
+  if (rr.year && rr.year.rows.length) {
+    const rows = rr.year.rows;
+    const rbs = [...new Set(rows.map(r => r["想定ROI"]))];
+    const dbs = [...new Set(rows.map(r => r["売れるまで"]))];
+    const at = (rb, db) => rows.find(r => r["想定ROI"] === rb && r["売れるまで"] === db) || {};
+    // 「薄利で速い」と「厚利で遅い」を表の数字で比べる（毎晩変わるので文章も数字から作る）
+    const thinFast = at(rbs[0], dbs[0]), richSlow = at(rbs[rbs.length - 1], dbs[dbs.length - 1]);
+    const tf = Number(thinFast["お金の増え方（1か月あたり）"]), rs = Number(richSlow["お金の増え方（1か月あたり）"]);
+    const compare = Number.isFinite(tf) && Number.isFinite(rs) && thinFast["個数"] && richSlow["個数"]
+      ? `想定ROI${rbs[0]}で${dbs[0]}に売れた分は月${pct(tf)}、想定ROI${rbs[rbs.length - 1]}で${dbs[dbs.length - 1]}かかった分は月${pct(rs)}${tf > rs ? "＝薄利でも速い方が増えています" : ""}。` : "";
+    year = `
+      <h4 class="stock-subtitle">これまでに売れた分：1か月あたりお金が何%増えたか</h4>
+      <table class="rt-log-table rr-table"><thead><tr><th>想定ROI＼売れるまで</th>${dbs.map(d => `<th>${esc0(d)}</th>`).join("")}</tr></thead>
+      <tbody>${rbs.map(rb => `<tr><th>${esc0(rb)}</th>${dbs.map(db => {
+        const c = at(rb, db), n = Number(c["個数"]) || 0;
+        const v = c["お金の増え方（1か月あたり）"];
+        return `<td class="${n ? cls(v) : ""}"><b>${n ? pct(v) : "—"}</b><small>${n ? `${n}個・1個${dashYen(c["1個の実際の利益"])}` : ""}</small></td>`;
+      }).join("")}</tr>`).join("")}</tbody></table>
+      <p class="dash-sub">月30万円には、回すお金が<b>1か月で約30%増える</b>必要があります（回転資金100万円の場合）。緑＝50%以上・黄＝30〜50%・赤＝30%未満。
+      どの行も、右へ行く（売れるのが遅い）ほど下がります。${compare}${esc0(rr.year.meta["対象"] || "")}</p>`;
+  }
+  let groups = "";
+  if (rr.groups && rr.groups.rows.length) {
+    const body = rr.groups.rows.map(g => {
+      const n = Number(g["買った個数"]) || 0;
+      if (!n) return "";
+      const few = n < RANK_REVIEW_MIN_UNITS ? `<small class="dash-down">（まだ少ない）</small>` : "";
+      return `<tr><th>${esc0(g["グループ"])}${few}</th>
+        <td>${n}個<small>売れた ${g["売れた個数"]}個・残り ${g["まだ売れていない個数"]}個${Number(g["うち30日以上たった個数"]) ? `（30日以上 ${g["うち30日以上たった個数"]}）` : ""}</small></td>
+        <td>${g["売れるまでの日数（中央値）"] === "" ? "—" : `${g["売れるまでの日数（中央値）"]}日`}<small>1個 ${g["1個の実際の利益（売れた分の平均）"] === "" ? "—" : dashYen(g["1個の実際の利益（売れた分の平均）"])}${Number(g["赤字の個数"]) ? `・赤字${g["赤字の個数"]}` : ""}</small></td>
+        <td class="${cls(g["お金の増え方（1か月あたり）"])}"><b>${pct(g["お金の増え方（1か月あたり）"])}</b></td></tr>`;
+    }).join("");
+    groups = `
+      <h4 class="stock-subtitle">11/22以降に買った分：仕入れた日のランク別</h4>
+      <table class="rt-log-table rr-table rr-groups"><thead><tr><th>グループ</th><th>買った</th><th>売れるまで・1個の利益</th><th>1か月あたり</th></tr></thead>
+      <tbody>${body}</tbody></table>
+      <p class="dash-sub">ランクは仕入れた日のデータで付け直したもの。まだ売れていない分も、今日までの日数ぶんお金を寝かせたとして数えています（だから売れ残りが多いほど下がる）。件数が少ないうちは、1件の大きな赤字で大きく動きます。${esc0(rr.groups.meta["更新日時"] || "")}更新。</p>`;
+  }
+  if (!year && !groups) return "";
+  return `
+    <section class="dash-card">
+      <h3 class="dash-title">答え合わせ（ROIと速さ、どちらが効いているか）</h3>
+      ${year}${groups}
+    </section>`;
+}
+
 function esc0(v) {
   return String(v == null ? "" : v).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 }

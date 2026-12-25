@@ -1413,3 +1413,12 @@ body {
 .highlight-box .roi-need { display: block; font-size: 10px; font-weight: 700; margin-top: 1px; white-space: nowrap; }
 .highlight-box .roi-need-ok { color: #2e7d32; }
 .highlight-box .roi-need-ng { color: #c62828; }
+/* 2026-12-26：答え合わせ（ROI×売れるまでの日数・ランク別の結果） */
+.rr-table td, .rr-table th { text-align: center; vertical-align: middle; }
+.rr-table tbody th { text-align: left; white-space: nowrap; }
+.rr-table td b { display: block; font-size: 14px; }
+.rr-table td small, .rr-table th small { display: block; font-size: 10px; font-weight: 400; opacity: 0.8; }
+.rr-groups td { text-align: left; }
+.rr-table td.rr-good { background: #e5f5e8; color: #1b5e20; }
+.rr-table td.rr-ok   { background: #fff6d6; color: #8a5a00; }
+.rr-table td.rr-bad  { background: #fde9e8; color: #b71c1c; }
