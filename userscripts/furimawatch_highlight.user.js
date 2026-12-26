@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         フリマウォッチ タイムライン 検知ロガー
 // @namespace    http://tampermonkey.net/
-// @version      3.13
+// @version      3.14
 // @description  商品ページ・公式商品ページを別タブで開く＆モノトレーサーボタン追加＆マッチした行をASIN・型番・実利益率付きでローカルサーバーに無条件でログ記録＆1時間ごとに自動リロード＆登録元タグ(プレミアム/既存リピート/通常)をmemoから抽出して送信(2026-11-12・アカウント統合対応)＆商品カテゴリ(categoryName1/2/3)も送信(2026-11-13・ガンプラ/トレカ等の誤マッチ判定精度向上)＆停止検知用ハートビート送信(2026-11-17)＆出品ごとに記録(2026-12-17)
 // @match        https://www.furimawatch.net/*
 // @grant        none
@@ -137,6 +137,7 @@
         if (!m) return false;
         if (NOISE_MODELS.has(m)) return true;
         if (/^JB[67]4/.test(m)) return true;  // ジムニーの車種名（v3.13）
+        if (/^(US|UK|EU)\d{1,2}\.\d$/.test(m)) return true;  // 靴のサイズ表記 US10.5・EU41.0 等（v3.14）
         // 「EPS-23ES用」「CN-R330D 対応 バックカメラ」＝その型番で使う別の商品。
         // 「型番 未使用」の「用」を拾わないよう、型番の直後だけを見る。
         const n = (name || '').normalize('NFKC').toUpperCase();
