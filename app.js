@@ -3275,7 +3275,7 @@ function allBuildEl(e) {
   const name = el.querySelector(".card-name");
   if (name) {
     name.insertAdjacentHTML("afterbegin",
-      `<span class="src-chip src-${e.src}">${ALL_SRC_LABEL[e.src]}</span>${e.back ? `<span class="back-chip">裏：${escapeHtml(e.back)}</span>` : ""}`);
+      `<span class="src-chip src-${e.src}">${ALL_SRC_LABEL[e.src]}</span>${e.plan ? `<span class="plan-chip">📋 今日のプラン</span>` : ""}${e.back ? `<span class="back-chip">裏：${escapeHtml(e.back)}</span>` : ""}`);
   }
   el.dataset.all = "1";
   el.dataset.src = e.src;
@@ -3287,6 +3287,8 @@ function renderAllStack() {
   if (!els.allStack) return;
   els.allStack.querySelectorAll(".card").forEach(c => c.remove());
   const { main, shown, back } = allOrdered();
+  // 2026-12-26：プランに選ばれるカードに印
+  try { const pk = allPlanKeys(allState.judgedUrls); main.forEach(e => { e.plan = pk.has(e.key); }); } catch (err) { console.warn(err); }
   const shownLeft = main.filter(e => !e.back).length;
   els.allProgressLabel.textContent = `済 ${allState.done}・残 ${shownLeft}${allState.showBack ? `＋裏 ${main.length - shownLeft}` : ""}`;
   const counts = {};
@@ -3295,6 +3297,7 @@ function renderAllStack() {
   els.allSummary.innerHTML = ALL_TIERS.filter(t => counts[t])
     .map(t => `${t === "品切れぎみ" ? "品切れ" : t} <b>${counts[t]}</b>`).join("・")
     + (pastN ? `（うち仕入れ実績あり ${pastN}）` : "")
+    + (main.some(e => e.plan) ? `・📋プラン <b>${main.filter(e => e.plan).length}</b>` : "")
     + (allState.loading ? " ⟳読み込み中" : "");
   els.allBackBtn.classList.toggle("hidden", back.length === 0);
   els.allBackBtn.textContent = allState.showBack ? `裏を隠す（裏 ${back.length}枚）` : `裏 ${back.length}枚を見る`;
@@ -4239,12 +4242,15 @@ function planCardFigures(card) {
   return { price, profit, days, monthly, rec };
 }
 
-function buildTodayPlan(remaining) {
-  const pools = [{ src: "amacari", cards: poolCards("amacari") }, { src: "rt", cards: poolCards("rt") }];
+function buildTodayPlan(remaining, skipUrls) {
+  // 2026-12-26：全部タブの「📋 今日のプラン」の印のために FR も候補に入れる（FRは値段の項目名が違うので allRankCard で読み替え）
+  const pools = [{ src: "amacari", cards: poolCards("amacari") }, { src: "rt", cards: poolCards("rt") },
+    { src: "furima", cards: poolCards("furima") }];
   const seen = new Set();
   const cands = [];
   pools.forEach(({ src, cards }) => cards.forEach(card => {
-    const f = planCardFigures(card);
+    if (skipUrls && skipUrls.has(cardListingUrl(card))) return;
+    const f = planCardFigures(allRankCard(card, src));
     if (!Number.isFinite(f.price) || !Number.isFinite(f.profit) || f.price <= 0 || f.profit < PLAN_MIN_PROFIT) return;
     if (f.days == null) { if (!card.priority) return; }
     else if (f.days > PLAN_MAX_DAYS || f.monthly < PLAN_MIN_MONTHLY) return;
@@ -4419,82 +4425,26 @@ function dashPlanHtml(m) {
       </div>
     </div>`;
   const keepHtml = planKeepHtml();
-  // 2026-12-08：1日1万円に届いてもプランを出し続ける（ユーザー：達成した日にプランが消えるのは困る）。
-  //   届いた後は「もう1万円ぶん」を目安に、同じ選び方で組む。
-  const goalDone = remaining <= 0;
-  const planNeed = goalDone ? target : remaining;
-  if (!poolCards("amacari").length && !poolCards("rt").length) {
-    return `<section class="dash-card">${goalHtml}${evHtml}<p class="dash-sub">精査待ちのカードを読み込み中です。少し待って「↻ 組み直す」を押してください。</p></section>${keepHtml}`;
-  }
-  const plan = buildTodayPlan(planNeed);
-  lastPlan = plan;
-  // 今日プランに出したカードを記録し、進み具合を数える（山に残っている＝未精査。取り消しで戻した分も未精査に戻る）
-  const inPool = new Set(poolCards("amacari").concat(poolCards("rt")).map(cardKey));
-  [...plan.picks, ...plan.spare].forEach(c => {
-    const k = cardKey(c.card);
-    if (!log.shown[k]) log.shown[k] = { name: c.card.name, profit: c.profit };
-  });
-  writePlanLog(log);
-  const prog = { buy: 0, cand: 0, rej: 0, other: 0, left: 0 };
-  Object.keys(log.shown).forEach(k => {
-    if (inPool.has(k)) { prog.left++; return; }
-    const j = log.judged[k];
-    if (j === "購入済み") prog.buy++;
-    else if (j === "仕入れ対象") prog.cand++;
-    else if (j === "却下") prog.rej++;
-    else prog.other++;
-  });
-  const shownCount = Object.keys(log.shown).length;
-  const progHtml = shownCount ? `
-    <div class="dash-plan-prog">
-      今日プランに出した <b>${shownCount}</b>枚：
-      <span class="is-buy">仕入 ${prog.buy}</span>
-      ${prog.cand ? `<span>仕入候補 ${prog.cand}</span>` : ""}
-      <span>却下 ${prog.rej}</span>
-      ${prog.other ? `<span>ほかで精査済み ${prog.other}</span>` : ""}
-      <span>未精査 ${prog.left}</span>
-    </div>
-    ${prog.rej + prog.other ? `<p class="dash-sub">却下した分は次の候補に差し替えています。</p>` : ""}` : "";
-  const capital = plan.picks.reduce((s, c) => s + c.price, 0);
-  const known = plan.picks.filter(c => c.days != null);
-  const avgDays = known.length ? Math.round(known.reduce((s, c) => s + c.days * c.price, 0) / known.reduce((s, c) => s + c.price, 0)) : null;
-  const tierIcon = ["⭐", "🔄", "・"];
-  const row = c => {
-    const name = String(c.card.name || "").replace(/\[[^\]]*\]/g, "").trim();
-    return `
-      <li class="dash-plan-item tier-${c.tier}">
-        <button class="dash-plan-open" data-src="${c.src}" data-key="${escapeAttr(cardKey(c.card))}">
-          <span class="dash-plan-name">${c.days == null ? "" : `<i class="rank-chip rank-${c.rec.rank}">${c.rec.rank}</i>`}${tierIcon[c.tier]} ${escapeHtml(name.length > 34 ? name.slice(0, 34) + "…" : name)}${c.src === "rt" ? '<span class="dash-plan-src">RT</span>' : ""}</span>
-          <span class="dash-plan-figs">
-            <span>差益 <b>${dashYen(c.profit)}</b></span>
-            <span>仕入 ${dashYen(c.price)}</span>
-            <span>${c.days != null ? (c.tier === 1 ? `<b>約${c.days}日</b>で売れる見込み` : `約${c.days}日`) : "目安不明"}</span>
-            <span>${c.rec.level === "nego" ? `💬 <b>${dashYen(c.rec.target)}以下</b>なら買い` : `お金の働き <b>${c.rec.times.toFixed(1)}倍</b>`}</span>
-          </span>
-        </button>
-      </li>`;
-  };
-  const reach = plan.sum >= planNeed;
+  // 2026-12-26：カード一覧（本命・予備）はやめた（本人：あまり使っていない。精査は全部タブ1つにまとめる）。
+  //   プランに選ばれるカードは、全部タブで「📋 今日のプラン」の印になる（allPlanKeys）。
   return `
     <section class="dash-card">
       ${goalHtml}
       ${evHtml}
-      ${progHtml}
+      <p class="dash-sub">今日のプランに選ばれたカードは、全部タブで「📋 今日のプラン」の印が付きます（利益と回転のバランスの点数で、今日あと○円に届く分・5〜${PLAN_MAX_PICKS}枚）。</p>
     </section>
-    ${keepHtml}
-    <section class="dash-card">
-      <h3 class="plan-keep-title">📋 今日のプラン</h3>
-      ${plan.picks.length ? `
-        <button id="plan-start-btn" class="dash-plan-start">▶ プランの順に精査する（${plan.picks.length + plan.spare.length}枚を山の先頭へ）</button>
-        <p class="dash-plan-sum">この${plan.picks.length}枚を全部買えたら 実売見込み <b>+${dashYen(plan.sum)}</b>${goalDone ? "（目標達成後の上積み）" : reach ? (stageDone ? `（${dashYen(target)}に届く）` : "（今日の段に届く）") : `（あと${dashYen(remaining - plan.sum)}足りない）`}<br>
-          仕入れ資金 ${dashYen(capital)}${avgDays != null ? `・平均 約${avgDays}日で売れる見込み` : ""}${planMixLabel(plan.picks)}</p>
-        <ol class="dash-plan">${plan.picks.map(row).join("")}</ol>
-        ${plan.spare.length ? `<div class="dash-plan-spare-head">精査で落ちたときの予備</div><ol class="dash-plan is-spare">${plan.spare.map(row).join("")}</ol>` : ""}`
-      : `<p class="dash-callout">条件に合うカードがいまはありません（売れる目安${PLAN_MAX_DAYS}日以内・月利回り${Math.round(PLAN_MIN_MONTHLY * 100)}%以上・差益${PLAN_MIN_PROFIT}円以上）。</p>`}
-      <p class="dash-sub">タップでそのカードを開きます。利益と回転のバランスで選んでいます：点数＝お金の働き（1万円を30日使って手元に残る額。いつもの仕入れ＝1.0倍）と手残りの額が大きい順で、⭐優先は少し上げ、Cランク（値引きが要るもの）は下げます。利益率の低さでは外しません。プラン全体の平均の売れる目安は${PLAN_AVG_DAYS_MAX}日以内に保ちます。🔄高回転・薄利は売れる目安${PLAN_THIN_MAX_DAYS}日以内だけ。売れる目安${PLAN_MAX_DAYS}日超・月利回り${Math.round(PLAN_MIN_MONTHLY * 100)}%未満は資金が寝るので外しています。Amazon本体がカートを取っている商品と、カートが無い商品も外しています（本体がいてもカートを取っていなければ入ります）。${(state.rtCards || []).length ? "" : "RTのカードは読み込みが終わると加わります。"}</p>
-    </section>`;
+    ${keepHtml}`;
 }
 
+// 2026-12-26：全部タブで「📋 今日のプラン」の印を付けるカード（buildTodayPlan の本命）。キーは allKey
+function allPlanKeys(skipUrls) {
+  const tp = planTodayProfit();
+  const stageDone = tp.total >= DAILY_PROFIT_GOAL;
+  const target = stageDone ? Math.max(FINAL_DAILY_GOAL, DAILY_PROFIT_GOAL) : DAILY_PROFIT_GOAL;
+  const remaining = Math.max(0, target - tp.total);
+  const plan = buildTodayPlan(remaining <= 0 ? target : remaining, skipUrls);
+  return new Set(plan.picks.map(c => allKey(c.src, c.card)));
+}
 // 2026-11-24：ユーザー希望でログタブから独立した「プラン」タブにした。
 // 今日の仕入れ額（想定利益）はダッシュボードの集計を使う（10分キャッシュ）。
 // RTのカードは未読み込みなら裏で読み込み、届いたら組み直す。
@@ -4577,7 +4527,7 @@ function renderPlan() {
   if (!dashData) return;
   const m = dashModel(dashData);
   document.getElementById("plan-updated").textContent =
-    `精査待ち AR ${state.cards.length}枚${state.rtCards.length ? `・RT ${state.rtCards.length}枚` : ""}から組み立て／今日の仕入れは ${dashData.generatedAt} 時点`;
+    `今日の仕入れは ${dashData.generatedAt} 時点`;
   const body = document.getElementById("plan-body");
   body.innerHTML = planBudgetHtml(dashData) + dashPlanHtml(m);
   planRingAnimate(body);
