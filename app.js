@@ -4526,13 +4526,60 @@ async function loadPlan(fresh) {
   }
 }
 
+// 2026-12-26：仕入れ予算（柱②「目標に届く仕入れ構成」）。月の目標の利益から、今月・今日いくら仕入れればいいかを逆算する。
+// 1個の実際の利益・仕入れ値・売れるまでの日数は、入金明細の直近90日の実績（sell_actual.py「実利益_要約」）で毎晩直る。
+// 1個の利益は返金・納品送料・月額登録料も込み（最終的な利益）。お金は「お金の地図」の合計（入金待ち＋在庫＋未着）
+const BUDGET_GOAL_PROFIT = 300000;   // 月の目標（最終目標の月30万）
+const BUDGET_PAYOUT_DAYS = 7;        // 売れてから入金までの平均
+function planBudgetHtml(d) {
+  const a = d.actual || {};
+  const unitProfit = a.unitProfit || 1150, unitCost = a.unitCost || 2600, avgDays = a.avgDays || 40;
+  const now = new Date();
+  const dim = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+  const dayNo = now.getDate();
+  const needUnits = Math.ceil(BUDGET_GOAL_PROFIT / unitProfit);
+  const needCost = needUnits * unitCost;
+  const perDayUnits = needUnits / dim, perDayCost = needCost / dim;
+  const ym = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+  const mon = ((d.sales || {}).months || []).find(x => x.month === ym) || { count: 0, cost: 0 };
+  const today = ((d.sales || {}).days || []).find(x => x.date === todayYmd()) || { count: 0, cost: 0 };
+  const todayUnits = today.count || 0;
+  const paceCost = needCost * dayNo / dim, paceUnits = needUnits * dayNo / dim;
+  const ratio = paceCost > 0 ? (mon.cost || 0) / paceCost : 0;
+  const cls = ratio >= 0.95 ? "bud-ok" : ratio >= 0.7 ? "bud-mid" : "bud-ng";
+  const yen = v => `¥${Math.round(v).toLocaleString()}`;
+  const leftUnits = Math.max(0, Math.ceil(perDayUnits - todayUnits));
+  const leftCost = Math.max(0, perDayCost - (today.cost || 0));
+  // 中身のバランス（答え合わせ_明細・仕入れた日のランク）
+  const mx = d.budgetMix;
+  let mixHtml = "";
+  if (mx && mx.units) {
+    const pc = n => `${Math.round(n / mx.units * 100)}%`;
+    mixHtml = `<div class="bud-row">中身（今月${mx.units}個）：合格S〜B <b>${pc(mx.pass)}</b>・売れる目安30日以内 <b>${pc(mx.fast)}</b>`
+      + (mx.slow ? `・<span class="bud-warn">45日超か目安なし ${pc(mx.slow)}</span>` : "") + `</div>`;
+  }
+  // お金の余裕：回転させるお金の目安＝月の仕入れ額×（売れるまで＋入金まで）÷30
+  const mo = d.money || {};
+  const have = (mo.pending || 0) + (mo.stockCost || 0) + (mo.arrCost || 0);
+  const needCap = needCost * (avgDays + BUDGET_PAYOUT_DAYS) / 30;
+  const capHtml = have > 0 ? `<div class="bud-row">回るお金：今 ${yen(have)}／目標に必要 約${yen(needCap)}`
+    + (have < needCap ? `<span class="bud-warn">（あと${yen(needCap - have)}）</span>` : "") + `</div>` : "";
+  return `<section class="bud-box ${cls}">
+    <div class="bud-title">💰 仕入れ予算（月${(BUDGET_GOAL_PROFIT / 10000).toFixed(0)}万の利益に届く量）</div>
+    <div class="bud-big">今日：あと <b>${leftUnits}個</b>・<b>${yen(leftCost)}</b><small>（1日の目安 ${perDayUnits.toFixed(1)}個・${yen(perDayCost)}）</small></div>
+    <div class="bud-row">今月：<b>${mon.count || 0}個・${yen(mon.cost || 0)}</b>／今日までの目安 ${Math.round(paceUnits)}個・${yen(paceCost)}（${Math.round(ratio * 100)}%）</div>
+    ${mixHtml}${capHtml}
+    <div class="bud-note">1個の実際の利益 ${yen(unitProfit)}・仕入れ値 ${yen(unitCost)}・売れるまで${Math.round(avgDays)}日（直近90日の実績・返金や月額登録料込み）→ 月${needUnits}個・${yen(needCost)}</div>
+  </section>`;
+}
+
 function renderPlan() {
   if (!dashData) return;
   const m = dashModel(dashData);
   document.getElementById("plan-updated").textContent =
     `精査待ち AR ${state.cards.length}枚${state.rtCards.length ? `・RT ${state.rtCards.length}枚` : ""}から組み立て／今日の仕入れは ${dashData.generatedAt} 時点`;
   const body = document.getElementById("plan-body");
-  body.innerHTML = dashPlanHtml(m);
+  body.innerHTML = planBudgetHtml(dashData) + dashPlanHtml(m);
   planRingAnimate(body);
 }
 
