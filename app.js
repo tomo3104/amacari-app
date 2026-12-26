@@ -1415,7 +1415,9 @@ function histHtml(card) {
   if (!h || !(h.n > 0)) return "";
   const bad = histBad(h);
   const good = !bad && h.ratio != null && h.ratio >= HIST_GOOD_RATIO && (h.days == null || h.days <= 30);
-  const head = bad ? "⚠ 前に売った時は崩れた" : good ? "✓ 前に売った時は想定どおり" : "📊 前に売った実績";
+  // 値崩れ（実現率が低い・赤字）と、値段は保てたが遅い、を言い分ける（MM1000：想定の100%・中央57日を「崩れた」と出さない）
+  const fell = bad && ((h.ratio != null && h.ratio < HIST_BAD_RATIO) || h.loss * 2 >= h.n);
+  const head = fell ? "⚠ 前に売った時は崩れた" : bad ? "⚠ 前に売った時は遅かった" : good ? "✓ 前に売った時は想定どおり" : "📊 前に売った実績";
   const parts = [`${h.n}個`];
   if (h.ratio != null) parts.push(h.ratio < 0 ? "合計で赤字" : `想定の${Math.round(h.ratio * 100)}%`);
   if (h.days != null) parts.push(`売れるまで中央${h.days}日`);
