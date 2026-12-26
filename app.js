@@ -1233,6 +1233,7 @@ function buildCardEl(card) {
       ${setNoteHtml(card)}
       ${thinOkHtml(card)}
       ${buyVerdictHtml(card, actualProfit, amazonPriceNum)}
+      ${histHtml(card)}
       ${formatQsLine(card)}
       <div class="card-highlight">
         <div class="highlight-box highlight-margin">
@@ -1402,6 +1403,50 @@ async function refreshRankReviewStats() {
     if (d && !d.error) applyRankReview(d.rankReview);
   } catch (e) {}
 }
+// 2026-12-26：前に売った時の実績（Code.gs attachSoldHistory_ → card.hist。sell_actual.py「実利益_ASIN別」）。
+// 本人：売れた実績が想定の57%しかない。値崩れしやすい商品を2回目から見分ける。
+// 実現率は1個ずつの「実際の利益÷想定の利益」（返金・送料は含まない。全体の平均は約0.7）
+const HIST_GOOD_RATIO = 0.85, HIST_BAD_RATIO = 0.6, HIST_SLOW_DAYS = 45;
+function histBad(h) {
+  return !!h && h.n > 0 && ((h.ratio != null && h.ratio < HIST_BAD_RATIO) || (h.days != null && h.days > HIST_SLOW_DAYS) || h.loss * 2 >= h.n);
+}
+function histHtml(card) {
+  const h = card.hist;
+  if (!h || !(h.n > 0)) return "";
+  const bad = histBad(h);
+  const good = !bad && h.ratio != null && h.ratio >= HIST_GOOD_RATIO && (h.days == null || h.days <= 30);
+  const head = bad ? "⚠ 前に売った時は崩れた" : good ? "✓ 前に売った時は想定どおり" : "📊 前に売った実績";
+  const parts = [`${h.n}個`];
+  if (h.ratio != null) parts.push(h.ratio < 0 ? "合計で赤字" : `想定の${Math.round(h.ratio * 100)}%`);
+  if (h.days != null) parts.push(`売れるまで中央${h.days}日`);
+  if (h.price_ratio != null && h.price_ratio < 0.95) parts.push(`出品価格の${Math.round(h.price_ratio * 100)}%で売れた`);
+  if (h.loss) parts.push(`赤字${h.loss}個`);
+  if (h.refund) parts.push(`返金${h.refund}件`);
+  return `<div class="hist-line ${bad ? "hist-bad" : good ? "hist-good" : "hist-mid"}"><b>${head}</b>：${parts.join("・")}</div>`;
+}
+
+// 2026-12-26：同じ商品を2個以上仕入れる時の注意（購入画面の数量）。
+// 根拠（売れた745個）：まとめ買いは想定の65%・売れるまで中央44日、1個だけは73%・27日
+const QTY_WARN_DAYS = 30;
+function updateQtyWarn() {
+  const el = document.getElementById("purchase-qty-warn");
+  if (!el) return;
+  const card = state.pendingPurchase;
+  const n = Math.max(1, Number(document.getElementById("purchase-qty").value) || 1);
+  const q = card && card.qs;
+  const d = q && q.status === "ok" && q.days != null ? Number(q.days) : null;
+  const bad = card && histBad(card.hist);
+  if (!card || n < 2 || (d != null && d * n <= QTY_WARN_DAYS && !bad)) { el.classList.add("hidden"); el.innerHTML = ""; return; }
+  const lines = [];
+  if (d == null) lines.push(`売れる目安が分からないので、${n}個売り切れるか読めません`);
+  else if (d * n > QTY_WARN_DAYS) lines.push(`${n}個売り切るまで約${d * n}日（1個あたり約${d}日）`);
+  if (bad) lines.push(`この商品は前に売った時、${(card.hist.ratio || 0) < 0 ? "合計で赤字" : `想定の${Math.round((card.hist.ratio || 0) * 100)}%`}・中央${card.hist.days ?? "?"}日`);
+  lines.push("過去のまとめ買いは想定の65%・売れるまで中央44日（1個だけは73%・27日）。1個にしておくのが無難です");
+  el.innerHTML = `<b>⚠ ${n}個で大丈夫？</b><br>` + lines.join("<br>");
+  el.classList.remove("hidden");
+}
+document.getElementById("purchase-qty").addEventListener("input", updateQtyWarn);
+
 function thinOkHtml(card) {
   const q = card.qs;
   const days = (q && q.days !== null && q.days !== undefined && q.days !== "") ? Number(q.days) : null;
@@ -1512,7 +1557,7 @@ function buildFurimaCardEl(card) {
   // 2026-12-17：AR/RTと同じランク（S〜D）と販売数。フリマのカードは損益分岐点・価格の項目名が違うので合わせる
   const fRankCard = { ...card, pmax: fBreakeven, mercari_price: fPriceNum, _noSet: true };
   const rankHtml = card.asin && fBreakeven > 0 && fPriceNum > 0
-    ? thinOkHtml(fRankCard) + buyVerdictHtml(fRankCard, fBreakeven - fPriceNum, fAmazonPrice) + formatQsLine(fRankCard) : "";
+    ? thinOkHtml(fRankCard) + buyVerdictHtml(fRankCard, fBreakeven - fPriceNum, fAmazonPrice) + histHtml(fRankCard) + formatQsLine(fRankCard) : "";
 
   const fNego10 = fNegotiationAt(0.9); // 1割引き
   const fNego20 = fNegotiationAt(0.8); // 2割引き
@@ -2493,6 +2538,7 @@ function openPurchaseModal(card, source, mode) {
   const isMercari = !/paypayfleamarket|fril\.jp/.test(url);
   document.getElementById("purchase-price").value = cardPaidPrice(card);
   document.getElementById("purchase-qty").value = 1;
+  updateQtyWarn();
   // 2026-12-21追加：出品価格（空欄なら自動）。前の商品の値が残らないよう毎回空にする
   const sellEl = document.getElementById("purchase-sell-price");
   sellEl.value = "";
