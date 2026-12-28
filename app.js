@@ -344,6 +344,7 @@ async function loadCards() {
   try {
     const data = await gasFetch("cards", { sort: state.sort });
     const fresh = data.cards || [];
+    allState.failed.delete("amacari");
     saveCardsCache(fresh);
     // スワイプ中・理由選択中に差し替えると操作中のカードが消えるので、終わるまで待つ
     while (document.querySelector(".card.dragging") || !els.modal.classList.contains("hidden")) {
@@ -355,6 +356,7 @@ async function loadCards() {
     arrangeCards("amacari");
     renderStack();
   } catch (e) {
+    allState.failed.add("amacari");
     if (showingCache) {
       setCardsRefreshing(false);
       showToast("最新の読み込みに失敗しました（前回のカードを表示中）", true);
@@ -649,12 +651,14 @@ async function loadFurimaCards() {
   try {
     const data = await gasFetch("furimaCards", { account: state.furimaAccount || "" });
     state.furimaCards = data.cards || [];
+    allState.failed.delete("furima");
     lateOpen.furima = false;
     renderFurimaAccountOptions(data.accounts || []);
     state.furimaSkipStack = [];
     arrangeCards("furima");
     renderFurimaStack();
   } catch (e) {
+    allState.failed.add("furima");
     els.furimaEmpty.textContent = "読み込みに失敗しました。GAS_URLの設定を確認してください。";
   }
 }
@@ -679,11 +683,13 @@ async function loadRtCards() {
   try {
     const data = await gasFetch("rtCards");
     state.rtCards = data.cards || [];
+    allState.failed.delete("rt");
     lateOpen.rt = false;
     state.rtSkipStack = [];
     arrangeCards("rt");
     renderRtStack();
   } catch (e) {
+    allState.failed.add("rt");
     els.rtEmpty.textContent = "読み込みに失敗しました。";
   }
 }
@@ -3115,7 +3121,11 @@ const ALL_TIERS = ["S", "A", "B", "C", "品切れぎみ", "調べ中"];
 const ALL_LARGE_MIN_PROFIT = 3000; // 大型はこの利益（納品代行1,030円・カート価格込み）未満なら裏へ
 const ALL_LARGE_MIN_ROI = 0.5;     // 大型は利益÷仕入れ値がこれ未満なら裏へ（12/1以降の仕入れの中央値は46%）
 const ALL_LAST_REJECTED_KEY = { amacari: "lastRejected", rt: "rtLastRejected", furima: "furimaLastRejected" };
+// 2026-12-28：「今日はここまででOK」。仕事で疲れた日は S〜B だけ見て終わりにできるように（本人の課題：時間とやる気）
+const ALL_GOAL_TIERS = ["S", "A", "B"];
+const ALL_SEC_PER_CARD = 30;       // 1枚の精査にかかる秒数の目安（12/1〜23の実績）
 const allState = {
+  failed: new Set(), // 読み込みに失敗した元のタブ（失敗中は「完了」と出さない）
   topKey: null,     // いま一番上にあるカード（読み込みが届いても入れ替えない）
   skip: [],         // 上スワイプ（あとで）したカードのキー（山の後ろへ）
   showBack: false,  // 裏のカードも見ているか
@@ -3283,6 +3293,24 @@ function allBuildEl(e) {
   return el;
 }
 
+// S〜B の残りと時間の目安。見終わったら「今日の分は完了」（「あとで」にしたカードは残りに数えない）
+function allGoalHtml(shown) {
+  const skip = new Set(allState.skip);
+  const goal = shown.filter(e => ALL_GOAL_TIERS.includes(e.tier));
+  const left = goal.filter(e => !skip.has(e.key)).length;
+  const later = goal.length - left;
+  const laterNote = later ? `・あとで ${later}枚` : "";
+  if (left) {
+    const min = Math.max(1, Math.round(left * ALL_SEC_PER_CARD / 60));
+    return `<span class="all-goal">🎯 今日はここまででOK：S〜B 残り <b>${left}</b>枚（約${min}分）${laterNote}</span>`;
+  }
+  if (allState.loading) return "";
+  if (allState.failed.size) return `<span class="all-goal warn">⚠ 読み込めていないカードがあります（全部タブを押すと読み直します）</span>`;
+  const rest = shown.length - goal.length;
+  return `<span class="all-goal done">✅ ${allState.done ? "今日の分は完了です。お疲れさまでした" : "いま S〜B のカードはありません"}${laterNote}`
+    + `${rest ? `<small>残り ${rest}枚は余裕のある日だけでOK</small>` : ""}</span>`;
+}
+
 function renderAllStack() {
   if (!els.allStack) return;
   els.allStack.querySelectorAll(".card").forEach(c => c.remove());
@@ -3294,7 +3322,7 @@ function renderAllStack() {
   const counts = {};
   shown.forEach(e => { counts[e.tier] = (counts[e.tier] || 0) + 1; });
   const pastN = shown.filter(e => e.past).length;
-  els.allSummary.innerHTML = ALL_TIERS.filter(t => counts[t])
+  els.allSummary.innerHTML = allGoalHtml(shown) + ALL_TIERS.filter(t => counts[t])
     .map(t => `${t === "品切れぎみ" ? "品切れ" : t} <b>${counts[t]}</b>`).join("・")
     + (pastN ? `（うち仕入れ実績あり ${pastN}）` : "")
     + (main.some(e => e.plan) ? `・📋プラン <b>${main.filter(e => e.plan).length}</b>` : "")
@@ -3302,6 +3330,8 @@ function renderAllStack() {
   els.allBackBtn.classList.toggle("hidden", back.length === 0);
   els.allBackBtn.textContent = allState.showBack ? `裏を隠す（裏 ${back.length}枚）` : `裏 ${back.length}枚を見る`;
   allUpdateUndoBtn();
+  // 2026-12-28：「あとで」や下スワイプで順番が変わっている時だけ押せる
+  document.getElementById("all-first-btn").disabled = !(allState.skip.length || (shown.length && main[0].key !== shown[0].key));
   if (!main.length) {
     allState.topKey = null;
     els.allEmpty.textContent = allState.loading ? "読み込み中…"
@@ -3447,6 +3477,12 @@ els.furimaAccountSelect.addEventListener("change", () => {
 
 els.undoBtn.addEventListener("click", () => undoLastReject("amacari"));
 els.allUndoBtn.addEventListener("click", () => { if (allState.lastSrc) undoLastReject(allState.lastSrc); });
+// 2026-12-28：評価の高い順（S→A→B…）の先頭に戻す。「あとで」にしたカードも元の順番に戻る
+document.getElementById("all-first-btn").addEventListener("click", () => {
+  allState.skip = [];
+  allState.topKey = null;
+  renderAllStack();
+});
 els.allBackBtn.addEventListener("click", () => {
   allState.showBack = !allState.showBack;
   renderAllStack();
