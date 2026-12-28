@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PayPay Flea Market ASIN Checker
 // @namespace    http://tampermonkey.net/
-// @version      3.5
+// @version      3.6
 // @description  PayPayフリマ出品中商品をlist.json(pmax)と照合して仕入れ候補を表示（ブランドID指定検索＋新着順ソート対応・実行進捗ログ(mfr_timing)＋完了時の入念調査自動連鎖に対応・メルカリ側からの自動連鎖起動(?auto_research=)に対応・カテゴリ巡回ボタン追加(2026-10-24・manufacturersシートとは別管理)・売り切れ深堀り分析ボタン追加(2026-11-03)・リピート検索(高速・実験)ボタン追加(2026-11-09)・発掘リサーチへの夜間自動連鎖を再除外(2026-11-12・実測で機能していないと判明)）
 // @match        https://paypayfleamarket.yahoo.co.jp/*
 // @grant        GM_xmlhttpRequest
@@ -137,7 +137,8 @@
                 results:  '100',
                 offset:   String(offset),
                 sort:     'openTime',
-                order:    'desc',
+                // 2026-12-28修正：小文字の'desc'は無視され古い出品が先に返っていた。大文字で新しい順になる（実測）
+                order:    'DESC',
             });
             // 2026-10-24追加：カテゴリ巡回用。genreCategoryIdが指定された時はそちらを
             // 優先する（ブランドID・キーワード検索と排他）。実データで動作確認済み
