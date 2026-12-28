@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Mercari ASIN Checker
 // @namespace    http://tampermonkey.net/
-// @version      3.99
+// @version      4.0
 // @description  メルカリ検索結果をASINリストと照合して仕入れ候補を表示（クローラーリサーチのグループ選択をチェックボックスで複数選択可能に・自動起動(auto_research)完了後に発掘リサーチ(start_desc)へ自動チェーン追加・エラー終了ルートでもチェーンするよう修正・クロール深度分析用にmaker/_pageを送信するよう追加・STATIC_MANUFACTURERSに新規開拓9社を追加・他スクリプトと共有の左下ボタンスタックに統合しUIの乱立を解消・ページ深度ログ分析の結果クロール上限を20→8ページに削減・メルカリ/ヤフーフリマ分離後の再分析でメーカーとカテゴリ横断クロールの傾向差が判明したためグループ別にページ深度を分離(メーカー4ページ・カテゴリ20ページ)・2026-09-07：STATIC_MANUFACTURERS/STATIC_CATEGORIES(手動追記が必要なため実測でmanufacturersシート286件に対し144件まで乖離していたと判明)を、サーバーの/get-manufacturersからの動的取得に変更（サーバー未起動時は従来の固定配列にフォールバック）、カテゴリ判定はシートのgroup表記に頼らずURL構造(category_idありbrand_id無し)で機械的に行うよう変更・2026-09-09：未開封フィルター使用時にhitsシートへ[未開封]タグを付与するよう追加（通常/未開封の実行結果を後から正確に区別するため）・2026-09-10：グループ「TEST」（ヒット条件実験用）はページ深度を8ページに設定・2026-10-11：ヒット数急増の原因（新着出品の多寡）を毎回自動追跡できるよう、商品データに出品日時(created)を追加してサーバーへ送信するよう変更・2026-10-15：318社中238社で早期終了していたのに気づけなかった件の対応として実処理件数/終了理由を完了報告に含めるよう修正、さらにテンプレート再取得ループの無限リトライ防止とサーバー停止時に無照合のまま「完了」扱いされてしまう不具合を修正・同日追加：早期終了の自動復旧手段が無く10/7・10/14で実際に欠損が発生したと判明したため、自動実行時のみ早期終了を検知して10秒後に続きから1回だけ自動リトライする仕組みを追加・同日さらに追加：テンプレート再取得が「10秒待って1回だけ確認」の固定待機だったため新タブの読み込みがわずかに遅れただけで失敗と誤判定されるケースがあったため、1秒おきに最大20秒までポーリングする方式に変更・2026-10-16：芋づる（Amazon Seller ASIN Scraper）がASINをlist.jsonに登録するだけで終わり「今メルカリに出ているか」が次のAR/RT巡回まで分からなかったため、?instant_check=1&keyword=型番で開かれた時に即座に1回だけチェックして結果を画面に表示する仕組みを追加・同日さらに追加：クリック不要の全自動化のため?instant_check_queue=型番1,型番2,...（カンマ区切り）にも対応し、1タブ内で順番に全部チェックできるようにした・同日さらに追加：実機で7件中7件が「HTTP 401」で失敗する事故を確認。runBatchFetch()にある「テンプレート失効検知→削除→再取得→リトライ」が即時チェックには無く、一度失効すると以降全件が失敗し続けていたため、同じ回復ロジックを追加・2026-10-18：/get-manufacturers取得失敗時に古いSTATIC_MANUFACTURERS/STATIC_CATEGORIES（手動更新前提の固定配列）へ黙ってフォールバックする仕様を廃止。10/18夜、PC放置後のコールドスタートでフォールバックが発動し、326社の現行リストでなく274社の古いリストで一晩分のARが気づかれず実行されていたと判明したため。取得失敗は一定時間リトライした上で、ダメなら古いデータは使わず明確に中断するよう変更・2026-11-09：リピート検索(高速・実験)にテンプレート失効時の自動再取得を追加（安定版には11/8に入っていたが高速版は漏れており、約1時間おきにHTTP 401で「バッチ全滅3回連続」即中断していた）
 // @match        https://jp.mercari.com/*
 // @grant        GM_xmlhttpRequest
@@ -649,6 +649,56 @@
         } catch(e) { return null; }
     }
 
+    // 2026-12-28追加（v4.0）：巡回先URLの sort=created_time はAPIに渡っておらず、最初に開いた「sony」検索
+    // （並び順の指定なし＝おすすめ順）のひな形の並び順が全巡回先で使われていた。メルカリShopsも取得枠の23%を
+    // 占めていた。最初に開くページを「新しい順・個人出品だけ」にし、そのページ自身が送った指定を控えておいて、
+    // 検索のたびに当てる（巡回中に別の検索を開いてひな形が上書きされても、並び順が変わらない）。
+    // 控えが無い時は従来どおりひな形のまま動く。
+    const SEED_SEARCH_URL = 'https://jp.mercari.com/search?keyword=sony&status=on_sale&sort=created_time&order=desc&item_types=mercari';
+    const _NEWEST_KEY = 'mercari_ar_newest_cond';
+
+    // ひな形の検索条件が「新しい順」なら、並び順と出品種別だけを取り出す。違えばnull
+    function _pickNewestCond(tpl) {
+        try {
+            const sc = JSON.parse(tpl.body).searchCondition || {};
+            if (!/CREATED/i.test(String(sc.sort || '')) || !/DESC/i.test(String(sc.order || ''))) return null;
+            const cond = { sort: sc.sort, order: sc.order };
+            // 出品種別は「個人出品だけ」の1種類に絞られている時だけ控える
+            if (Array.isArray(sc.itemTypes) && sc.itemTypes.length === 1 && /MERCARI/i.test(String(sc.itemTypes[0]))) cond.itemTypes = sc.itemTypes;
+            return cond;
+        } catch (e) { return null; }
+    }
+
+    function _getNewestCond() {
+        try { return JSON.parse(_uw.localStorage.getItem(_NEWEST_KEY) || 'null'); } catch (e) { return null; }
+    }
+
+    function _applyNewestCond(sc) {
+        const c = _getNewestCond();
+        if (!c || !c.sort || !c.order) return '';
+        sc.sort = c.sort;
+        sc.order = c.order;
+        if (c.itemTypes) sc.itemTypes = c.itemTypes;
+        return c.itemTypes ? '新しい順・個人のみ' : '新しい順';
+    }
+
+    // 最初に開くページ（SEED_SEARCH_URL）の上でだけ動き、最大30秒ひな形を待って控える
+    (async function rememberNewestCond() {
+        const p = new URLSearchParams(location.search);
+        if (location.pathname !== '/search' || p.get('keyword') !== 'sony' || p.get('sort') !== 'created_time' || p.get('item_types') !== 'mercari') return;
+        for (let i = 0; i < 30; i++) {
+            const tpl = _getSharedTpl();
+            const cond = tpl && _pickNewestCond(tpl);
+            if (cond && (cond.itemTypes || i >= 10)) {
+                _uw.localStorage.setItem(_NEWEST_KEY, JSON.stringify(cond));
+                console.log('[AR] 新しい順の指定を控えました', cond);
+                return;
+            }
+            await sleep(1000);
+        }
+        console.warn('[AR] 新しい順の指定を読み取れませんでした（従来の並び順で動きます）');
+    })();
+
     async function fetchCheckerItems(mfrUrl, ctx) {
         const tpl = _getSharedTpl();
         if (!tpl) throw new Error('NO_TEMPLATE');
@@ -696,6 +746,7 @@
             if (brandId) { sc.brandId = [parseInt(brandId)]; } else { delete sc.brandId; }
             if (sp.get('item_condition_id')) sc.itemConditionId = sp.get('item_condition_id').split(',').map(Number);
             if (sp.get('shipping_payer_id')) sc.shippingPayerId = sp.get('shipping_payer_id').split(',').map(Number);
+            const sortLabel = apiStatus === 'STATUS_ON_SALE' ? _applyNewestCond(sc) : '';
             bodyObj.pageToken = pageToken;
             bodyObj.pageSize = 120;
 
@@ -747,7 +798,7 @@
             });
 
             const cnt = Object.keys(allItems).length;
-            if (ctx) updateStatus('[' + ctx.idx + '/' + ctx.total + '] ' + ctx.name + ' p' + (page + 1) + ': ' + cnt + '件');
+            if (ctx) updateStatus('[' + ctx.idx + '/' + ctx.total + '] ' + ctx.name + ' p' + (page + 1) + ': ' + cnt + '件（' + (sortLabel || '⚠並び順の指定なし') + '）');
 
             const nextToken = (data.meta && data.meta.nextPageToken) || data.nextPageToken || '';
             if (!nextToken || (data.items || []).length === 0) break;
@@ -852,7 +903,7 @@
                 if (/HTTP 4/.test(e.message) || e.message === 'NO_TEMPLATE') {
                     updateStatus(`[深堀り分析] ${makerName} p${page + 1} テンプレート失効 → 再取得中...`);
                     _uw.localStorage.removeItem(_SHARED_TPL_KEY);
-                    GM_openInTab('https://jp.mercari.com/search?keyword=sony&status=on_sale', { active: false });
+                    GM_openInTab(SEED_SEARCH_URL, { active: false });
                     await waitForTemplate(20000);
                     const freshTpl = _getSharedTpl();
                     if (freshTpl && tplRetryCount < 3) {
@@ -1161,7 +1212,7 @@
         // ===== テンプレート自動取得 =====
         if (!_getSharedTpl()) {
             updateStatus('テンプレート取得中... 最大20秒待機');
-            GM_openInTab('https://jp.mercari.com/search?keyword=sony&status=on_sale', { active: false });
+            GM_openInTab(SEED_SEARCH_URL, { active: false });
             if (!(await waitForTemplate(20000))) {
                 updateStatus('テンプレート取得失敗 → 中断（リアルタイムリサーチを起動してから再試行）');
                 running = false; setRunningUI(false); return;
@@ -1223,7 +1274,7 @@
                 if (/HTTP 4/.test(e.message) || e.message === 'NO_TEMPLATE') {
                     updateStatus(`[${i+1}/${filtered.length}] ${name} テンプレート更新中...`);
                     _uw.localStorage.removeItem(_SHARED_TPL_KEY);
-                    GM_openInTab('https://jp.mercari.com/search?keyword=sony&status=on_sale', { active: false });
+                    GM_openInTab(SEED_SEARCH_URL, { active: false });
                     await waitForTemplate(20000);
                     if (_getSharedTpl()) {
                         // テンプレート自体の再取得は成功しても、同じ件で再度HTTP 4xxに
@@ -1288,7 +1339,7 @@
 
         if (!_getSharedTpl()) {
             updateStatus('テンプレート取得中... 最大20秒待機');
-            GM_openInTab('https://jp.mercari.com/search?keyword=sony&status=on_sale', { active: false });
+            GM_openInTab(SEED_SEARCH_URL, { active: false });
             if (!(await waitForTemplate(20000))) {
                 updateStatus('テンプレート取得失敗 → 中断（リアルタイムリサーチを起動してから再試行）');
                 running = false; setRunningUI(false); return;
@@ -1331,7 +1382,7 @@
                 if (/HTTP 4/.test(e.message) || e.message === 'NO_TEMPLATE') {
                     updateStatus(`[リピート検索 ${i + 1}/${modelList.length}] ${model} テンプレート更新中...`);
                     _uw.localStorage.removeItem(_SHARED_TPL_KEY);
-                    GM_openInTab('https://jp.mercari.com/search?keyword=sony&status=on_sale', { active: false });
+                    GM_openInTab(SEED_SEARCH_URL, { active: false });
                     await waitForTemplate(20000);
                     if (_getSharedTpl()) {
                         tplRetryCount = (i === tplRetryIndex) ? tplRetryCount + 1 : 1;
@@ -1408,7 +1459,7 @@
 
         if (!_getSharedTpl()) {
             updateStatus('テンプレート取得中... 最大20秒待機');
-            GM_openInTab('https://jp.mercari.com/search?keyword=sony&status=on_sale', { active: false });
+            GM_openInTab(SEED_SEARCH_URL, { active: false });
             if (!(await waitForTemplate(20000))) {
                 updateStatus('テンプレート取得失敗 → 中断（リアルタイムリサーチを起動してから再試行）');
                 running = false; setRunningUI(false); return;
@@ -1454,7 +1505,7 @@
             if (batchErrors === batch.length && tplExpired) {
                 updateStatus(`[高速リピート検索 ${i + 1}〜${Math.min(i + concurrency, modelList.length)}/${modelList.length}] テンプレート更新中...`);
                 _uw.localStorage.removeItem(_SHARED_TPL_KEY);
-                GM_openInTab('https://jp.mercari.com/search?keyword=sony&status=on_sale', { active: false });
+                GM_openInTab(SEED_SEARCH_URL, { active: false });
                 await waitForTemplate(20000);
                 if (_getSharedTpl()) {
                     tplRetryCount = (i === tplRetryIndex) ? tplRetryCount + 1 : 1;
@@ -2007,7 +2058,7 @@
 
                     if (!_getSharedTpl()) {
                         banner.textContent = `テンプレート取得中...`;
-                        GM_openInTab('https://jp.mercari.com/search?keyword=sony&status=on_sale', { active: false });
+                        GM_openInTab(SEED_SEARCH_URL, { active: false });
                         if (!(await waitForTemplate(20000))) {
                             banner.style.background = '#c62828';
                             banner.textContent = `テンプレート取得失敗。リアルタイムリサーチ等を一度起動してから再試行してください`;
@@ -2052,7 +2103,7 @@
                                 if (attempt === 0 && (/HTTP 4/.test(e.message) || e.message === 'NO_TEMPLATE')) {
                                     banner.textContent = `[${i + 1}/${_instantModels.length}] ${keyword}：テンプレート失効 → 再取得中...`;
                                     _uw.localStorage.removeItem(_SHARED_TPL_KEY);
-                                    GM_openInTab('https://jp.mercari.com/search?keyword=sony&status=on_sale', { active: false });
+                                    GM_openInTab(SEED_SEARCH_URL, { active: false });
                                     if (await waitForTemplate(20000)) {
                                         continue; // テンプレート再取得に成功 → このキーワードをもう1回試す
                                     }
