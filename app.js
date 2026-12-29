@@ -196,7 +196,8 @@ function isLateCard(card) {
   if (q.buybox === "Amazon本体") return true;
   // 品切れぎみ（カートなしでも月3個以上）は当たりが約5%あるので、目安が長くても隠さない
   if (q.buybox === "なし") return !(Number(q.avg) >= CART_NONE_SELLING_MIN);
-  return q.days === null || q.days === undefined || Number(q.days) > LATE_DAYS_OVER;
+  // 2026-12-30：種類がある商品は、この種類の目安が45日を超える時も隠す（rankDays）
+  return q.days === null || q.days === undefined || Number(q.days) > LATE_DAYS_OVER || rankDays(q) > VERDICT_OK_DAYS;
 }
 // 2026-12-22：後ろへ回すのをやめ、普段は山から外して隠す（ユーザー了承）。「後回し ○枚を見る」を押すと山の先頭に出す。
 // 根拠：12/16〜21に手で判定した分のうち、この条件のカードは463枚で仕入れ対象0枚。
@@ -840,7 +841,7 @@ function formatQsLine(card) {
   }
   // 2026-12-14：月平均はもともと新品の数字（クイックショップの表の1列目）。中古（2列目）が取れていれば並べる
   const used = (q.used_avg !== null && q.used_avg !== undefined) ? `／中古 月${q.used_avg}個` : "";
-  const days = (q.days !== null && q.days !== undefined) ? `<br>⏱ 売れる目安 <b>約${q.days}日</b>` : "";
+  const days = (q.days !== null && q.days !== undefined) ? `<br>⏱ 売れる目安 <b>約${q.days}日</b>${Number(q.v_total) > 1 && Number(q.v_live) > 1 ? "（全種類の合計）" : ""}` : "";
   // 2026-12-06：カート価格の差益は「買う／見送る」バッジ（buyVerdict）にまとめたので、ここでは出さない（1画面に収めるため）
   // 2026-12-14：大型（販売数係が記録したFBA手数料が550円以上・Code.gs attachQsSales_ の q.large）は
   //   納品代行の外注費330＋送料700円がかかる（標準は71円）。差益が薄い大型を避ける目安。
@@ -850,36 +851,67 @@ function formatQsLine(card) {
 
 // 2026-12-21：バリエーションの判断材料（qs_sales S〜Z列）。月平均・売れる目安・S〜Dランクは色・サイズ全部の合計なので、
 // ①出品中の種類数で等分した時の目安 ②この種類の新品出品者の集まり具合 ③Amazonの「過去1か月で○点以上購入」（この種類だけ）
-// ④自分の販売実績 を添える。表示だけで、ランク・並び順・自動却下には使っていない。
+// ④自分の販売実績 を添える。
+// 2026-12-30：ランク・ROIの合格・後回し・全部タブの裏・プランも「この種類の目安」で計算する（rankDays）。ユーザー「判定が甘い・種類が多いのに売れると出る」。
+//   根拠（12/22〜29の手動判定385個）：「この種類は△」の93個のうち85個は合計の目安だと45日以内（＝ランクは良く見える）で、仕入れは0個。
+//   Code.gs の自動却下・高回転薄利の帯は合計の目安のまま。
 const VAR_OK_DAYS = 45; // 買いの上限日数（VERDICT と同じ考え）
+const VAR_REVIEW_MIN = 5; // 掲載レビューがこの件数以上あって、この種類が0件なら「売れ筋ではなさそう」
 // 2026-12-23：ぱっと見で分かるように、答え1行（この種類は売れるか）＋根拠1行（小さく）にまとめた（ユーザー：材料が並ぶだけで読み込まないと分からない）。
 // この種類の月の販売数は、いちばん直接の材料から推定：Amazonの購入表示（この種類だけ・下限）→ 掲載レビューの割合 → 等分（厳しめ）。
 // 自分が2個以上売った実績があれば、その日数を目安に使う。◎＝目安30日以内・○＝45日以内・△＝それより遅い。
-function variationHtml(q) {
+// この種類の月の販売数と目安日数の推定。バリエーションが無ければ null
+function varEstimate(q) {
   const has = v => v !== null && v !== undefined && v !== "";
-  if (!(Number(q.v_total) > 1)) return "";
+  if (!q || !(Number(q.v_total) > 1)) return null;
   const rivals = has(q.fba_sellers) ? Number(q.fba_sellers) + (q.amazon_seller ? 1 : 0)
     : (has(q.new_sellers) ? Number(q.new_sellers) : null);
   const daysFor = perMonth => (rivals === null || !(perMonth > 0)) ? null : Math.max(1, Math.round(30 * (rivals + 1) / perMonth));
+  const live = Number(q.v_live), avg = Number(q.avg);
+  const n = Number(q.rv_n), me = Number(q.rv_self), bought = Number(q.bought);
+  let est = null, basis = "", estText = "", even = false, own = false;
+  if (live === 1 && avg > 0) { est = avg; basis = "新品はこの種類だけ"; }
+  else if (bought > 0) { est = bought; basis = "Amazonの購入表示"; estText = `月${bought.toLocaleString()}個以上`; }
+  else if (n > 0 && me > 0 && me < n && avg > 0) { est = avg * me / n; basis = "レビューの割合"; }
+  else if (live > 1 && avg > 0) { est = avg / live; basis = "等分しただけ"; even = true; }
+  let days = daysFor(est);
+  if (Number(q.own_n) >= 2 && has(q.own_days)) { days = Number(q.own_days); basis = `自分は${q.own_n}個売って中央${q.own_days}日`; estText = "-"; even = false; own = true; }
+  // レビューが付いているのに、この種類には1件も無い（等分しか材料が無い時だけ見る）
+  const noReview = even && n >= VAR_REVIEW_MIN && me === 0;
+  return { est, basis, estText, days, even, own, noReview };
+}
+// ランク等に使う売れる目安。種類がある商品は、合計の目安とこの種類の目安の遅い方。
+// 自分の実績の日数は仕入れ日からなので、納品までの日数（recoveryCalc が別に足す）を引く
+function rankDays(q) {
+  if (!q || q.days === null || q.days === undefined || q.days === "") return null;
+  const all = Number(q.days);
+  if (!Number.isFinite(all)) return null;
+  const v = varEstimate(q);
+  if (!v || v.days === null || !Number.isFinite(v.days)) return all;
+  return Math.max(all, v.own ? v.days - RECOVERY_LEAD_DAYS : v.days);
+}
+// ランクの説明に添える：合計より遅い「この種類」の目安で計算した時だけ
+function rankDaysNote(q) {
+  const d = rankDays(q);
+  return d !== null && d > Number(q.days) ? `この種類の目安${d > 365 ? "1年超" : d + "日"}で計算（全種類の合計なら${q.days}日）` : "";
+}
+function variationHtml(q) {
+  const v = varEstimate(q);
+  if (!v) return "";
+  const has = x => x !== null && x !== undefined && x !== "";
   const fmtN = x => x >= 10 ? String(Math.round(x)) : x.toFixed(1).replace(/\.0$/, "");
   const fmtD = d => d > 365 ? "1年超" : `${d}日`;
   const total = Number(q.v_total), live = Number(q.v_live), avg = Number(q.avg);
   const n = Number(q.rv_n), me = Number(q.rv_self), bought = Number(q.bought);
-
-  // この種類の月の販売数の推定（根拠つき）
-  let est = null, basis = "", estText = "";
-  if (live === 1 && avg > 0) { est = avg; basis = "新品はこの種類だけ"; }
-  else if (bought > 0) { est = bought; basis = "Amazonの購入表示"; estText = `月${bought.toLocaleString()}個以上`; }
-  else if (n > 0 && me > 0 && me < n && avg > 0) { est = avg * me / n; basis = "レビューの割合"; }
-  else if (live > 1 && avg > 0) { est = avg / live; basis = "等分・厳しめ"; }
-  let days = daysFor(est);
-  if (Number(q.own_n) >= 2 && has(q.own_days)) { days = Number(q.own_days); basis = `自分は${q.own_n}個売って中央${q.own_days}日`; estText = "-"; }
+  const { est, basis, estText, days } = v;
 
   let mark = "？", cls = "", word = "判断材料なし";
   if (days !== null) {
-    if (days <= 30) { mark = "◎"; cls = "bb-good"; word = "売れる"; }
-    else if (days <= VAR_OK_DAYS) { mark = "○"; cls = ""; word = "ふつう"; }
-    else { mark = "△"; cls = "bb-bad"; word = "遅い"; }
+    if (days > VAR_OK_DAYS) { mark = "△"; cls = "bb-bad"; word = "遅い"; }
+    else if (v.noReview) { mark = "△"; cls = "bb-bad"; word = "売れ筋ではなさそう（レビュー0件）"; }
+    else if (v.even) { mark = "○"; cls = ""; word = "売れ筋か不明"; } // 等分は、この種類が売れている証拠ではないので◎にしない
+    else if (days <= 30) { mark = "◎"; cls = "bb-good"; word = "売れる"; }
+    else { mark = "○"; cls = ""; word = "ふつう"; }
   }
   const head = `🎨 ${total}種類中この種類：<span class="${cls}"><b>${mark} ${word}</b>`
     + (estText === "-" ? "" : estText ? `・${estText}` : est !== null ? `・月約${fmtN(est)}個` : "") + (days !== null ? `・目安${fmtD(days)}` : "") + `</span>`
@@ -1332,7 +1364,8 @@ function buyVerdict(card, profit, amazonPrice) {
   if (p == null || !Number.isFinite(p)) return null;
   const margin = amazonPrice ? p / amazonPrice * 100 : null;
   const q = card.qs;
-  const days = (q && q.days !== null && q.days !== undefined) ? Number(q.days) : null;
+  const days = rankDays(q);
+  const varNote = rankDaysNote(q);
   const cartTxt = cp != null && cp < profit ? `（カート価格・${formatYen(profit - cp)}減）` : "";
   const pTxt = `利益${formatYen(p)}${cartTxt}`;
   const mTxt = margin != null ? `・率${Math.round(margin)}%` : "";
@@ -1347,10 +1380,15 @@ function buyVerdict(card, profit, amazonPrice) {
   if (planAmazonBlocks(q)) return { cls: "v-maybe", label: "△ 本体がカート", why: `本体にカートを取られやすい・${pTxt}${mTxt}` };
   const r = recoveryCalc(card, days);
   if (!r) return { cls: "v-maybe", label: q ? "△ 売れる目安なし" : "△ 販売数を調べ中", why: `${pTxt}${mTxt}・${q ? "販売数を見て判断" : "調べ終わるとランクが出ます"}` };
-  if (days > VERDICT_OK_DAYS) return { cls: "v-ng", label: "× 見送り", why: `売れるのが遅い（目安${days}日）・お金が止まる・${pTxt}` };
-  const back = `約${r.total}日で回収`;
+  if (days > VERDICT_OK_DAYS) return { cls: "v-ng", label: "× 見送り", why: varNote ? `この種類が遅い：${varNote}・${pTxt}` : `売れるのが遅い（目安${days}日）・お金が止まる・${pTxt}` };
+  const back = `約${r.total}日で回収${varNote ? `・${varNote}` : ""}`;
   const facts = `${recoveryTimesText(r)}・手残り約${formatYen(Math.round(r.net / 10) * 10)}・${back}${cartTxt ? "・カート価格で計算" : ""}`;
   const thin = margin != null && margin < RECOVERY_THIN_MARGIN;
+  // 2026-12-30：レビューがこの種類に1件も無い時は「買い」と言い切らない（ランクの文字はそのまま）
+  const ve = varEstimate(q);
+  if (ve && ve.noReview && (r.level === "great" || r.level === "ok")) {
+    return { rank: r.rank, cls: "v-ok", label: "売れる種類か確認してから", why: `この種類のレビューが0件・${facts}` };
+  }
   if (r.level === "great") return { rank: r.rank, cls: r.rank === "S" ? "v-s" : "v-buy", label: `${thin ? "薄利でも" : ""}${r.rank === "S" ? "最優先で買い" : "即買い"}`, why: facts };
   if (r.level === "ok") return { rank: "B", cls: "v-ok", label: thin ? "薄利でも買い" : "買い", why: facts };
   if (r.level === "nego") {
@@ -1366,8 +1404,8 @@ function buyVerdict(card, profit, amazonPrice) {
 // 合格＝Bランク以上と同じ意味。本体がカート・カートなし・目安なしは出さない（ランクも？のため）
 function roiNeedHtml(card) {
   const q = card.qs;
-  const days = (q && q.days !== null && q.days !== undefined && q.days !== "") ? Number(q.days) : null;
-  if (days === null || !Number.isFinite(days)) return "";
+  const days = rankDays(q);
+  if (days === null) return "";
   if (q.buybox === "なし" || planAmazonBlocks(q)) return "";
   const pmax = Number(card.pmax), unit = unitPrice(card);
   if (!(pmax > 0) || !(unit > 0)) return "";
@@ -1442,7 +1480,7 @@ function updateQtyWarn() {
   const card = state.pendingPurchase;
   const n = Math.max(1, Number(document.getElementById("purchase-qty").value) || 1);
   const q = card && card.qs;
-  const d = q && q.status === "ok" && q.days != null ? Number(q.days) : null;
+  const d = q && q.status === "ok" ? rankDays(q) : null;
   const bad = card && histBad(card.hist);
   if (!card || n < 2 || (d != null && d * n <= QTY_WARN_DAYS && !bad)) { el.classList.add("hidden"); el.innerHTML = ""; return; }
   const lines = [];
@@ -1457,8 +1495,8 @@ document.getElementById("purchase-qty").addEventListener("input", updateQtyWarn)
 
 function thinOkHtml(card) {
   const q = card.qs;
-  const days = (q && q.days !== null && q.days !== undefined && q.days !== "") ? Number(q.days) : null;
-  if (days === null || !Number.isFinite(days) || days > THIN_OK_DAYS) return "";
+  const days = rankDays(q);
+  if (days === null || days > THIN_OK_DAYS) return "";
   if (q.buybox === "なし" || planAmazonBlocks(q)) return "";
   const pmax = Number(card.pmax), unit = unitPrice(card);
   if (!(pmax > 0) || !(unit > 0)) return "";
@@ -3200,11 +3238,11 @@ function allEval(card, src) {
   } else if (planAmazonBlocks(q)) {
     back = "本体がカート";
   } else {
-    const days = q.days === null || q.days === undefined ? null : Number(q.days);
+    const days = rankDays(q);
     const r = days == null ? null : recoveryCalc(c, days);
     if (days == null) back = "売れる目安なし";
     else if (!r) tier = "調べ中"; // 価格が足りず計算できない（自分で確認）
-    else if (days > VERDICT_OK_DAYS) back = `売れるのが遅い（約${days}日）`;
+    else if (days > VERDICT_OK_DAYS) back = days > Number(q.days) ? `この種類が遅い（約${days}日）` : `売れるのが遅い（約${days}日）`;
     else if (r.rank === "D") back = "D";
     else { tier = r.rank; score = r.power; }
   }
@@ -4271,7 +4309,7 @@ function planCardFigures(card) {
   //   （標準71円・大型1,030円。大型は販売数係のFBA手数料で判定、未取得なら標準）
   const outsource = card.qs && card.qs.large ? PLAN_OUTSOURCE_FEE_LARGE : PLAN_OUTSOURCE_FEE;
   const profit = Math.round(((cp != null && cp < base ? cp : base) - outsource) * n);
-  const days = card.qs && card.qs.status === "ok" && card.qs.days != null ? Number(card.qs.days) : null;
+  const days = card.qs && card.qs.status === "ok" ? rankDays(card.qs) : null;
   const monthly = days && price > 0 ? (profit / price) * (30 / Math.max(days, 1)) : null;
   // 2026-12-17：お金の働き（バッジと同じ recoveryCalc）。目安が分からないカードは PLAN_UNKNOWN_DAYS 日として計算
   const rec = recoveryCalc(card, days == null ? PLAN_UNKNOWN_DAYS : days);
