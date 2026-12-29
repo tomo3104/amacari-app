@@ -3331,6 +3331,158 @@ function allBuildEl(e) {
   return el;
 }
 
+// ---------- 売り場作業カード（2026-12-30） ----------
+// 売れ残りの打ち手を「読むだけ」で終わらせないため、S〜B を見終わったあとに1日1件だけ「やること」を出す。
+// 片付ける（やった／明日やる／見切る）までは「今日の分は完了」にせず、残りのカードも出さない。
+// 何を出すかは Code.gs の shopTask（材料は stock_watch.py の「在庫チェック」）。
+const SHOP_KIND = {
+  ad: { icon: "📣", title: "広告を出す" },
+  points: { icon: "🎁", title: "ポイントを付ける" },
+  unpoints: { icon: "↩", title: "ポイントを元に戻す" },
+};
+const shopState = { data: null, day: "", loading: false, failed: false, busy: false, seen: "" };
+const SHOP_AD_URL = "https://advertising.amazon.co.jp/campaign-manager";
+
+function shopTaskNow() { return shopState.data && shopState.data.task && !shopState.data.doneToday ? shopState.data.task : null; }
+
+async function loadShopTask() {
+  const day = new Date().toDateString();
+  if (shopState.loading || (shopState.data && shopState.day === day)) return;
+  shopState.loading = true;
+  shopState.failed = false;
+  try {
+    const d = await gasFetch("shopTask");
+    // 裏（GAS）がまだ古い時は unknown action が返る。作業カードなしで今までどおり動かす
+    if (!d || !d.ok) throw new Error((d && d.error) || "shopTask");
+    shopState.data = d;
+    shopState.day = day;
+  } catch (err) {
+    console.warn("売り場作業を読めませんでした", err);
+    shopState.failed = true;
+  } finally {
+    shopState.loading = false;
+    refreshAllIfVisible();
+  }
+}
+
+function shopDateJa(offset) {
+  const d = new Date();
+  d.setDate(d.getDate() + offset);
+  return `${d.getMonth() + 1}/${d.getDate()}`;
+}
+
+function shopStepsHtml(t) {
+  const d = t.detail || {};
+  const yen = v => `¥${Number(v).toLocaleString()}`;
+  if (t.kind === "ad") {
+    return `<p class="shop-do">1日 <b>${yen(d.daily)}</b>・<b>${shopDateJa(d.days)}</b> まで（広告費は最大で約${yen(d.cost)}）</p>
+      <ol><li>「広告を開く」→ キャンペーンを作成 → スポンサープロダクト広告</li>
+      <li>商品は下のSKUで探す・オートターゲティング</li>
+      <li>入札額 20円・動的な入札（ダウンのみ）</li>
+      <li>1日の予算 ${d.daily}円・終了日 ${shopDateJa(d.days)}</li></ol>
+      <p class="shop-remain">広告費を全部使っても、売れれば利益は約${yen(d.remain)}残ります</p>`;
+  }
+  if (t.kind === "points") {
+    return `<p class="shop-do">ポイントを <b>${d.pct}%</b>（約${yen(d.cost)}分）にする</p>
+      <ol><li>「在庫管理を開く」→ この商品のポイント欄を ${d.pct}% に</li><li>保存する（値段は変えない）</li></ol>
+      <p class="shop-remain">売れれば利益は約${yen(d.remain)}残ります。${shopDateJa(d.days)} に結果を見ます</p>`;
+  }
+  return `<p class="shop-do">ポイントを <b>元の設定</b>（付けていなければ0）に戻す</p>
+    <ol><li>「在庫管理を開く」→ この商品のポイント欄を直す</li><li>保存する</li></ol>
+    <p class="shop-remain">付けたままだと、次に売れた時の利益が減ります</p>`;
+}
+
+function shopTaskHtml(t) {
+  const k = SHOP_KIND[t.kind] || { icon: "🛒", title: t.kind };
+  const facts = [
+    t.age != null ? `仕入れから${t.age}日` : "",
+    t.owner ? `カート：${escapeHtml(t.owner)}` : "",
+    t.price != null ? `今の値段 ¥${t.price.toLocaleString()}` : "",
+    t.nowProfit != null ? `利益 ¥${t.nowProfit.toLocaleString()}` : "",
+  ].filter(Boolean).join("・");
+  const inv = "https://sellercentral.amazon.co.jp/inventory?searchField=all&searchTerm=" + encodeURIComponent(t.sku);
+  return `<div class="shop-card">
+    <p class="shop-head">🛒 今日の売り場作業（1/1）<span>約3分</span></p>
+    <div class="shop-item">
+      <img src="https://images-na.ssl-images-amazon.com/images/P/${encodeURIComponent(t.asin)}.09.MZZZZZZZ.jpg" alt="" onerror="this.remove()">
+      <div><p class="shop-name">${escapeHtml(t.name)}</p><p class="shop-facts">${facts}</p></div>
+    </div>
+    <p class="shop-title">${k.icon} ${k.title}</p>
+    ${shopStepsHtml(t)}
+    <div class="shop-links">
+      ${t.kind === "ad" ? `<a href="${SHOP_AD_URL}" target="_blank" rel="noopener">広告を開く</a>` : ""}
+      <a href="${inv}" target="_blank" rel="noopener">在庫管理を開く</a>
+      <button class="copy-btn" data-copy="${escapeHtml(t.sku)}">SKUをコピー</button>
+    </div>
+    <div class="shop-acts">
+      <button data-shop-act="done" class="shop-done">やった</button>
+      ${t.canLater ? `<button data-shop-act="later">明日やる${t.kind === "unpoints" ? "" : `（あと${2 - t.later}回）`}</button>` : ""}
+      ${t.canCut ? `<button data-shop-act="cut">やらない（見切る）</button>` : ""}
+    </div>
+    ${t.canLater ? "" : `<p class="shop-note">「明日やる」は2回使いました。やるか、見切るかを決めてください</p>`}
+  </div>`;
+}
+
+// 実施中・結果（売れた／売れなかった）の一言
+function shopStatusHtml() {
+  const d = shopState.data;
+  if (!d) return "";
+  const news = d.news.map(n => n.status === "売れた"
+    ? `<span class="shop-news ok">✅ ${escapeHtml(n.name.slice(0, 24))}：${escapeHtml(n.result)}${n.profit != null ? `（利益 約¥${n.profit.toLocaleString()}・${n.kindJa}代を引く前）` : ""}</span>`
+    : `<span class="shop-news">⏹ ${escapeHtml(n.name.slice(0, 24))}：${escapeHtml(n.result)}</span>`).join("");
+  const run = d.running.length ? `<span class="shop-news">🛒 実施中 ${d.running.length}件：${d.running.slice(0, 3).map(r =>
+    `${escapeHtml(r.name.slice(0, 12))}…（${r.kindJa}・${r.until.slice(5).replace("-", "/")}まで）`).join("、")}</span>` : "";
+  return news + run;
+}
+
+// S〜B を見終わって、読み込みも済んだ時だけ出す。返り値＝作業カードを出しているか
+function renderShopTask(goalLeft) {
+  const box = document.getElementById("shop-task");
+  const t = shopTaskNow();
+  const show = !!t && !goalLeft && !allState.loading && !allState.failed.size;
+  const html = show ? shopTaskHtml(t) : "";
+  if (box.dataset.html !== html) { box.innerHTML = html; box.dataset.html = html; }
+  box.classList.toggle("hidden", !show);
+  if (show && shopState.seen !== t.sku + t.kind) {
+    shopState.seen = t.sku + t.kind;
+    gasPost("shopTaskAct", { sku: t.sku, kind: t.kind, act: "seen" }).catch(err => console.warn(err));
+  }
+  return show;
+}
+
+async function handleShopAct(btn) {
+  const t = shopTaskNow();
+  const act = btn.dataset.shopAct;
+  if (!t || shopState.busy) return;
+  if (act === "done" && !confirm(`「${(SHOP_KIND[t.kind] || {}).title}」の設定は終わりましたか？`)) return;
+  if (act === "cut" && !confirm("この商品は手をかけず、自動の値下げに任せます。よろしいですか？")) return;
+  shopState.busy = true;
+  document.querySelectorAll("#shop-task .shop-acts button").forEach(b => { b.disabled = true; });
+  try {
+    const res = await gasPost("shopTaskAct", { sku: t.sku, kind: t.kind, act });
+    const j = await res.json();
+    if (j.error) throw new Error(j.error);
+    shopState.data.doneToday = true;
+    if (act === "done" && j.until) {
+      shopState.data.running.push({ name: t.name, kind: t.kind, kindJa: t.kind === "ad" ? "広告" : "ポイント", until: j.until });
+    }
+    showToast(act === "later" ? "明日また出します"
+      : act === "cut" ? `自動の値下げに任せます${t.age != null && t.age <= 60 ? "（仕入れから60日を過ぎると始まります）" : ""}`
+      : j.until ? `記録しました。${j.until.slice(5).replace("-", "/")} まで見切りの値下げを止めます` : "記録しました");
+  } catch (err) {
+    showToast("保存できませんでした。もう一度押してください（" + err.message + "）", true);
+  } finally {
+    shopState.busy = false;
+    document.querySelectorAll("#shop-task .shop-acts button").forEach(b => { b.disabled = false; });
+    refreshAllIfVisible();
+  }
+}
+document.getElementById("shop-task").addEventListener("click", e => {
+  const btn = e.target.closest("[data-shop-act]");
+  if (btn) { handleShopAct(btn); return; }
+  handleCopyClick(e);
+});
+
 // S〜B の残りと時間の目安。見終わったら「今日の分は完了」（「あとで」にしたカードは残りに数えない）
 function allGoalHtml(shown) {
   const skip = new Set(allState.skip);
@@ -3340,13 +3492,15 @@ function allGoalHtml(shown) {
   const laterNote = later ? `・あとで ${later}枚` : "";
   if (left) {
     const min = Math.max(1, Math.round(left * ALL_SEC_PER_CARD / 60));
-    return `<span class="all-goal">🎯 今日はここまででOK：S〜B 残り <b>${left}</b>枚（約${min}分）${laterNote}</span>`;
+    return `<span class="all-goal">🎯 今日はここまででOK：S〜B 残り <b>${left}</b>枚（約${min}分）${laterNote}${shopTaskNow() ? "→ 🛒 売り場作業 1件" : ""}</span>`;
   }
   if (allState.loading) return "";
   if (allState.failed.size) return `<span class="all-goal warn">⚠ 読み込めていないカードがあります（全部タブを押すと読み直します）</span>`;
+  if (shopTaskNow()) return `<span class="all-goal">🎯 S〜B は見終わりました。あと1つ、売り場作業で今日の分は完了です${laterNote}</span>`;
+  if (shopState.loading) return `<span class="all-goal">🛒 今日の売り場作業を確認中…</span>`;
   const rest = shown.length - goal.length;
-  return `<span class="all-goal done">✅ ${allState.done ? "今日の分は完了です。お疲れさまでした" : "いま S〜B のカードはありません"}${laterNote}`
-    + `${rest ? `<small>残り ${rest}枚は余裕のある日だけでOK</small>` : ""}</span>`;
+  return `<span class="all-goal done">✅ ${allState.done || (shopState.data && shopState.data.doneToday) ? "今日の分は完了です。お疲れさまでした" : "いま S〜B のカードはありません"}${laterNote}`
+    + `${rest ? `<small>残り ${rest}枚は余裕のある日だけでOK</small>` : ""}</span>${shopStatusHtml()}`;
 }
 
 function renderAllStack() {
@@ -3370,6 +3524,16 @@ function renderAllStack() {
   allUpdateUndoBtn();
   // 2026-12-28：「あとで」や下スワイプで順番が変わっている時だけ押せる
   document.getElementById("all-first-btn").disabled = !(allState.skip.length || (shown.length && main[0].key !== shown[0].key));
+  // 2026-12-30：売り場作業を片付けるまで、残り（C・品切れぎみなど）のカードは出さない
+  const skipKeys = new Set(allState.skip);
+  const goalLeft = shown.some(e => ALL_GOAL_TIERS.includes(e.tier) && !skipKeys.has(e.key));
+  const shopOn = renderShopTask(goalLeft);
+  els.allStack.classList.toggle("shop-on", shopOn);
+  if (shopOn) {
+    els.allBackBtn.classList.add("hidden");
+    els.allEmpty.style.display = "none";
+    return;
+  }
   if (!main.length) {
     allState.topKey = null;
     els.allEmpty.textContent = allState.loading ? "読み込み中…"
@@ -3435,6 +3599,7 @@ function finishAllVerticalSwipe(el, card, direction, src) {
 // 3つのタブのカードをまとめて読む（届いたものから山に混ぜる。一番上のカードは入れ替えない）
 async function loadAll() {
   allState.skip = [];
+  loadShopTask();
   allState.loading = 3;
   renderAllStack();
   const done = () => { allState.loading = Math.max(0, allState.loading - 1); refreshAllIfVisible(); };
