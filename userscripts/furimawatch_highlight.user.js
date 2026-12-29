@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         フリマウォッチ タイムライン 検知ロガー
 // @namespace    http://tampermonkey.net/
-// @version      3.16
+// @version      3.17
 // @description  商品ページ・公式商品ページを別タブで開く＆モノトレーサーボタン追加＆マッチした行をASIN・型番・実利益率付きでローカルサーバーに無条件でログ記録＆1時間ごとに自動リロード＆登録元タグ(プレミアム/既存リピート/通常)をmemoから抽出して送信(2026-11-12・アカウント統合対応)＆商品カテゴリ(categoryName1/2/3)も送信(2026-11-13・ガンプラ/トレカ等の誤マッチ判定精度向上)＆停止検知用ハートビート送信(2026-11-17)＆出品ごとに記録(2026-12-17)
 // @match        https://www.furimawatch.net/*
 // @grant        none
@@ -132,6 +132,7 @@
         WATCH5 PRO.2
         UA53BT
         DA64W DA18V ZR400C 170M UV100 MO640MB MG10 CX-80 PN-33 BT-01 LS2000
+        DELUXE5 LED100W FES.2025
     `.trim().split(/\s+/));
 
     function isNoise(model, name) {

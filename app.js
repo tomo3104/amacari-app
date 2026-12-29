@@ -1487,7 +1487,7 @@ function updateQtyWarn() {
   if (d == null) lines.push(`売れる目安が分からないので、${n}個売り切れるか読めません`);
   else if (d * n > QTY_WARN_DAYS) lines.push(`${n}個売り切るまで約${d * n}日（1個あたり約${d}日）`);
   if (bad) lines.push(`この商品は前に売った時、${(card.hist.ratio || 0) < 0 ? "合計で赤字" : `想定の${Math.round((card.hist.ratio || 0) * 100)}%`}・中央${card.hist.days ?? "?"}日`);
-  lines.push("過去のまとめ買いは想定の65%・売れるまで中央44日（1個だけは73%・27日）。1個にしておくのが無難です");
+  if (n > setQty(card)) lines.push("過去のまとめ買いは想定の65%・売れるまで中央44日（1個だけは73%・27日）。1個にしておくのが無難です");
   el.innerHTML = `<b>⚠ ${n}個で大丈夫？</b><br>` + lines.join("<br>");
   el.classList.remove("hidden");
 }
@@ -2570,6 +2570,27 @@ els.otherText.addEventListener("keydown", e => {
 // mode "archive"：仕入候補タブの「購入済みにする」から開いたとき（仕入候補ボタンは隠す）。
 function cardListingUrl(card) { return card.mercari_url || card.url || ""; }
 function cardPaidPrice(card) { return Number(card.mercari_price ?? card.price) || ""; }
+// 2026-12-30：セット品は1個あたりの値段と個数を最初から入れる。数量がいつも1で始まり、2個分の代金が
+// 1個の下代として記録・出品されていた（VVD-50・AD-DPDVA01・UXNR8GW）。売上管理シートの下代とSKUは1個あたり。
+function cardUnitPaid(card) { const p = cardPaidPrice(card); return p ? Math.round(p / setQty(card)) : ""; }
+function updatePurchaseTotal() {
+  const el = document.getElementById("purchase-total");
+  if (!el) return;
+  const card = state.pendingPurchase;
+  const price = Number(document.getElementById("purchase-price").value) || 0;
+  const n = Math.max(1, Number(document.getElementById("purchase-qty").value) || 1);
+  const setN = card ? setQty(card) : 1;
+  if (!card || (n < 2 && setN < 2)) { el.classList.add("hidden"); el.textContent = ""; return; }
+  const listed = Number(cardPaidPrice(card)) || 0;
+  let text = `${setN > 1 ? `📦 ${setN}個セット：` : ""}1個 ${formatYen(price)} × ${n}個 ＝ 支払いの合計 ${formatYen(price * n)}`;
+  // 合計額を1個あたりの欄に入れてしまった時に気づけるように（丸めの誤差は見逃す）
+  if (setN > 1 && listed && price * n > listed + n) text += `　⚠ 出品価格 ${formatYen(listed)} より高くなっています。1個あたりの値段ですか？`;
+  if (setN > 1 && n < setN) text += `　⚠ 数量がセットの個数より少ないです`;
+  el.textContent = text;
+  el.classList.remove("hidden");
+}
+document.getElementById("purchase-price").addEventListener("input", updatePurchaseTotal);
+document.getElementById("purchase-qty").addEventListener("input", updatePurchaseTotal);
 
 function todayYmd() {
   const d = new Date();
@@ -2582,9 +2603,10 @@ function openPurchaseModal(card, source, mode) {
   state.pendingPurchaseMode = mode || "swipe";
   const url = cardListingUrl(card);
   const isMercari = !/paypayfleamarket|fril\.jp/.test(url);
-  document.getElementById("purchase-price").value = cardPaidPrice(card);
-  document.getElementById("purchase-qty").value = 1;
+  document.getElementById("purchase-price").value = cardUnitPaid(card);
+  document.getElementById("purchase-qty").value = setQty(card);
   updateQtyWarn();
+  updatePurchaseTotal();
   // 2026-12-21追加：出品価格（空欄なら自動）。前の商品の値が残らないよう毎回空にする
   const sellEl = document.getElementById("purchase-sell-price");
   sellEl.value = "";
@@ -2694,7 +2716,7 @@ document.getElementById("purchase-seller-paste").addEventListener("click", async
 });
 
 function readPurchaseInputs(card) {
-  const price = Number(document.getElementById("purchase-price").value) || cardPaidPrice(card);
+  const price = Number(document.getElementById("purchase-price").value) || cardUnitPaid(card);
   const qty = Math.max(1, Number(document.getElementById("purchase-qty").value) || 1);
   const seller = document.getElementById("purchase-seller").value.trim();
   const sellPrice = Math.round(Number(document.getElementById("purchase-sell-price").value) || 0);

@@ -291,9 +291,10 @@
     <h2 id="purchase-title">仕入れの状況は？</h2>
     <!-- 2026-11-22追加：仕入確定のとき売上管理シートへ記録する内容 -->
     <div class="purchase-fields">
-      <label>支払額（円）<input type="number" id="purchase-price" inputmode="numeric" min="0"></label>
+      <label>支払額（1個あたり・円）<input type="number" id="purchase-price" inputmode="numeric" min="0"></label>
       <label>数量<input type="number" id="purchase-qty" inputmode="numeric" min="1" value="1"></label>
       <!-- 2026-12-26：2個以上の時の注意（app.js updateQtyWarn） -->
+      <div id="purchase-total" class="set-note hidden"></div>
       <div id="purchase-qty-warn" class="qty-warn hidden"></div>
       <!-- 2026-12-21：カートなしの商品は今の値段が取れず古いAmazon価格で出品されるため、手で入れられるようにした -->
       <label class="purchase-date">Amazon出品価格（空欄なら今のカート価格）<input type="number" id="purchase-sell-price" inputmode="numeric" min="0"></label>
@@ -510,6 +511,6 @@ body.plan-mode .topbar { background: linear-gradient(135deg, #1e3a8a, #2563eb); 
 
 </style>
 
-<script src="app.js?v=154"></script>
+<script src="app.js?v=155"></script>
 </body>
 </html>
