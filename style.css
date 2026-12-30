@@ -1476,3 +1476,11 @@ body {
 .shop-acts .shop-done { flex-basis: 100%; background: #0f766e; border-color: #0f766e; color: #fff; font-size: 16px; min-height: 46px; }
 .shop-news { display: block; font-size: 11.5px; line-height: 1.5; }
 .shop-news.ok { font-weight: 700; color: #1d7a3a; }
+/* 2026-12-30：仕入れの段 */
+.bud-steps{display:flex;gap:4px;margin:4px 0 6px}
+.bud-steps span{flex:1;text-align:center;font-size:12px;padding:3px 0;border-radius:6px;background:#e9e9e9;color:#777}
+.bud-steps span.on{background:#2b6cb0;color:#fff;font-weight:bold}
+.bud-steps span.done{background:#cfe8d8;color:#2e7d4f}
+.bud-cond{margin-top:6px;padding-top:6px;border-top:1px dashed #bbb}
+.bud-brake{margin:6px 0;padding:8px;border-radius:8px;background:#c0392b;color:#fff;font-weight:bold}
+.bud-up{margin:6px 0;padding:8px;border-radius:8px;background:#2e9d5b;color:#fff;font-weight:bold}

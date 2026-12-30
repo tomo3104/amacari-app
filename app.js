@@ -4737,30 +4737,84 @@ async function loadPlan(fresh) {
   }
 }
 
-// 2026-12-26：仕入れ予算（柱②「目標に届く仕入れ構成」）。月の目標の利益から、今月・今日いくら仕入れればいいかを逆算する。
-// 1個の実際の利益・仕入れ値・売れるまでの日数は、入金明細の直近90日の実績（sell_actual.py「実利益_要約」）で毎晩直る。
-// 1個の利益は返金・納品送料・月額登録料も込み（最終的な利益）。お金は「お金の地図」の合計（入金待ち＋在庫＋未着）
-const BUDGET_GOAL_PROFIT = 300000;   // 月の目標（最終目標の月30万）
+// 2026-12-30：仕入れ予算を「段」に作り替え（12/26の「月30万の利益に届く量＝月68万円」は遠すぎて毎日赤字表示になるため）。
+// 月の仕入れ額を 40→45→50万円と上げる。どの段かは毎晩 sell_actual.py stage_info が決める（スマホでもPCでも同じ）。
+// 上がる条件：売れるまでの平均が40日以内（直近90日）・売れた商品の仕入れ額が前の月より増えた。
+// 1個の仕入れ値は、最近の仕入れの平均（売上管理シート）を使う。お金は「お金の地図」の合計（入金待ち＋在庫＋未着）
+const BUDGET_STAGES = [400000, 450000, 500000]; // 段の数を変えたら sell_actual.py STAGE_COUNT も直す
 const BUDGET_PAYOUT_DAYS = 7;        // 売れてから入金までの平均
+const BUDGET_BUY_RATE = 0.55;        // 仕入れ対象にしたうち、実際に買える割合（12月の実績 50〜59%）
+const BUDGET_BRAKE_GAP = 150000;     // 直近30日の仕入れが、戻ったお金よりこれ以上多ければブレーキ
+const BUDGET_BRAKE_SLOW = 0.4;       // 在庫のうち売れ残り（赤・橙）がこれ以上ならブレーキ
 function planBudgetHtml(d) {
-  const a = d.actual || {};
-  const unitProfit = a.unitProfit || 1150, unitCost = a.unitCost || 2600, avgDays = a.avgDays || 40;
-  const now = new Date();
-  const dim = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
-  const dayNo = now.getDate();
-  const needUnits = Math.ceil(BUDGET_GOAL_PROFIT / unitProfit);
-  const needCost = needUnits * unitCost;
-  const perDayUnits = needUnits / dim, perDayCost = needCost / dim;
-  const ym = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
-  const mon = ((d.sales || {}).months || []).find(x => x.month === ym) || { count: 0, cost: 0 };
-  const today = ((d.sales || {}).days || []).find(x => x.date === todayYmd()) || { count: 0, cost: 0 };
-  const todayUnits = today.count || 0;
-  const paceCost = needCost * dayNo / dim, paceUnits = needUnits * dayNo / dim;
-  const ratio = paceCost > 0 ? (mon.cost || 0) / paceCost : 0;
-  const cls = ratio >= 0.95 ? "bud-ok" : ratio >= 0.7 ? "bud-mid" : "bud-ng";
+  const a = d.actual || {}, st = a.stage || {};
   const yen = v => `¥${Math.round(v).toLocaleString()}`;
-  const leftUnits = Math.max(0, Math.ceil(perDayUnits - todayUnits));
+  const man = v => `${Math.round(v / 10000)}万円`;
+  const ymd = x => `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, "0")}-${String(x.getDate()).padStart(2, "0")}`;
+  const monLabel = s => `${Number(String(s).slice(5, 7))}月`;
+  const idx = Math.min(BUDGET_STAGES.length - 1, Math.max(0, st.idx || 0));
+  const needCost = BUDGET_STAGES[idx];
+  const now = new Date(`${todayYmd()}T00:00:00`);
+  const dim = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+  const dayNo = now.getDate(), ym = todayYmd().slice(0, 7);
+  const sales = d.sales || {}, days = sales.days || [], months = sales.months || [];
+  const mon = months.find(x => x.month === ym) || { count: 0, cost: 0 };
+  const today = days.find(x => x.date === todayYmd()) || { count: 0, cost: 0 };
+  const sumSince = from => days.filter(x => x.date >= from && x.date <= todayYmd()).reduce((t, x) => t + (x.cost || 0), 0);
+
+  // 1個の仕入れ値：今月と先月の仕入れの平均
+  const recent = months.slice(-2);
+  const rc = recent.reduce((t, x) => t + (x.count || 0), 0), rs = recent.reduce((t, x) => t + (x.cost || 0), 0);
+  const unitCost = rc >= 10 && rs > 0 ? rs / rc : (a.unitCost || 2600);
+  const perDayCost = needCost / dim, perDayUnits = perDayCost / unitCost;
   const leftCost = Math.max(0, perDayCost - (today.cost || 0));
+  const leftUnits = Math.ceil(leftCost / unitCost);
+
+  // 今週（月曜はじまり）：足りない日は、CやDで埋めずに週の中で取り戻す
+  const monday = new Date(now); monday.setDate(now.getDate() - (now.getDay() + 6) % 7);
+  const weekCost = sumSince(ymd(monday)), weekNeed = perDayCost * 7;
+  const weekLeft = Math.max(0, weekNeed - weekCost);
+
+  const paceCost = needCost * dayNo / dim;
+  const ratio = (mon.cost || 0) / paceCost;
+  // 月の初めの3日は1〜2個の差で大きくぶれるので、赤にはしない
+  const cls = ratio >= 0.95 ? "bud-ok" : ratio >= 0.7 || dayNo <= 3 ? "bud-mid" : "bud-ng";
+
+  const steps = `<div class="bud-steps">${BUDGET_STAGES.map((v, i) =>
+    `<span class="${i === idx ? "on" : i < idx ? "done" : ""}">月${man(v)}</span>`).join("")}</div>`;
+
+  // お金のブレーキ。戻ったお金＝直近30日の入金＋今の入金待ち
+  const mo = d.money || {};
+  const from30 = new Date(now); from30.setDate(now.getDate() - 29);
+  const spent30 = sumSince(ymd(from30)), back30 = (mo.paid30 || 0) + (mo.pending || 0);
+  const slowRate = mo.stockCost ? (mo.stockSlowCost || 0) / mo.stockCost : 0;
+  const why = [];
+  if (back30 > 0 && spent30 - back30 >= BUDGET_BRAKE_GAP) why.push(`直近30日の仕入れ ${yen(spent30)} が、戻ったお金 ${yen(back30)} より ${yen(spent30 - back30)} 多い`);
+  if (slowRate >= BUDGET_BRAKE_SLOW) why.push(`在庫の${Math.round(slowRate * 100)}%が売れ残り`);
+  const brakeHtml = why.length ? `<div class="bud-brake">🛑 今週は仕入れを抑えて、売り場作業を優先<br><small>${why.join("／")}</small></div>` : "";
+
+  // 次の段へ上がる条件
+  let condHtml = "", resultHtml = "";
+  if (st.start) {
+    const maxDays = st.maxDays || 40;
+    const mark = ok => ok ? "✅" : "⬜";
+    const last = idx >= BUDGET_STAGES.length - 1;
+    const started = st.month >= st.start;
+    const okDays = st.days90 != null && st.days90 <= maxDays;
+    condHtml = `<div class="bud-cond"><b>${last ? "この段を保てているか" : `月${man(BUDGET_STAGES[idx + 1])}に上がる条件（月ごとに判定）`}</b>
+      <div>${mark(okDays)} 売れるまで平均 <b>${st.days90 == null ? "－" : st.days90 + "日"}</b>（${maxDays}日以内）</div>
+      <div>${mark(started && st.sold > st.soldPrev)} ${monLabel(st.month)}に売れた商品の仕入れ額 <b>${yen(st.sold)}</b>${started ? `（${monLabel(st.month)}中に先月の ${yen(st.soldPrev)} を超える）` : `（${monLabel(st.start)}はこれを超えるのが目標）`}</div></div>`;
+    const detail = j => `平均${j.days == null ? "－" : j.days + "日"}${j.okDays ? "○" : "×"}・売れた分 ${yen(j.soldPrev)}→${yen(j.sold)}${j.okCost ? "○" : "×"}`;
+    if (st.waiting) {
+      resultHtml = `<div class="bud-row">${monLabel(st.waiting.month)}の判定は${st.fixDay || 8}日（入金明細がそろうのを待っています）。今の見込み：<b>${st.waiting.up ? (last ? "条件クリア" : "上がる") : "もう1か月続ける"}</b>（${detail(st.waiting)}）</div>`;
+    } else if (st.last) {
+      const up = st.last.up && st.last.stage < idx;
+      resultHtml = up
+        ? `<div class="bud-up">🎉 ${monLabel(st.last.month)}は条件クリア。月${man(needCost)}に上がりました<br><small>${detail(st.last)}</small></div>`
+        : `<div class="bud-row">${monLabel(st.last.month)}の判定：<b>${st.last.up ? "条件クリア" : `月${man(needCost)}をもう1か月続ける`}</b>（${detail(st.last)}）</div>`;
+    }
+  }
+
   // 中身のバランス（答え合わせ_明細・仕入れた日のランク）
   const mx = d.budgetMix;
   let mixHtml = "";
@@ -4769,18 +4823,21 @@ function planBudgetHtml(d) {
     mixHtml = `<div class="bud-row">中身（今月${mx.units}個）：合格S〜B <b>${pc(mx.pass)}</b>・売れる目安30日以内 <b>${pc(mx.fast)}</b>`
       + (mx.slow ? `・<span class="bud-warn">45日超か目安なし ${pc(mx.slow)}</span>` : "") + `</div>`;
   }
-  // お金の余裕：回転させるお金の目安＝月の仕入れ額×（売れるまで＋入金まで）÷30
-  const mo = d.money || {};
+  // 回っているお金：この段に要る額＝月の仕入れ額×（売れるまで＋入金まで）÷30
+  const avgDays = a.avgDays || 40;
   const have = (mo.pending || 0) + (mo.stockCost || 0) + (mo.arrCost || 0);
   const needCap = needCost * (avgDays + BUDGET_PAYOUT_DAYS) / 30;
-  const capHtml = have > 0 ? `<div class="bud-row">回るお金：今 ${yen(have)}／目標に必要 約${yen(needCap)}`
-    + (have < needCap ? `<span class="bud-warn">（あと${yen(needCap - have)}）</span>` : "") + `</div>` : "";
+  const capHtml = have > 0 ? `<div class="bud-row">回っているお金：${yen(have)}／この段に必要 約${yen(needCap)}`
+    + (have < needCap ? `（あと${yen(needCap - have)}）` : "") + `</div>` : "";
+
   return `<section class="bud-box ${cls}">
-    <div class="bud-title">💰 仕入れ予算（月${(BUDGET_GOAL_PROFIT / 10000).toFixed(0)}万の利益に届く量）</div>
-    <div class="bud-big">今日：あと <b>${leftUnits}個</b>・<b>${yen(leftCost)}</b><small>（1日の目安 ${perDayUnits.toFixed(1)}個・${yen(perDayCost)}）</small></div>
-    <div class="bud-row">今月：<b>${mon.count || 0}個・${yen(mon.cost || 0)}</b>／今日までの目安 ${Math.round(paceUnits)}個・${yen(paceCost)}（${Math.round(ratio * 100)}%）</div>
-    ${mixHtml}${capHtml}
-    <div class="bud-note">1個の実際の利益 ${yen(unitProfit)}・仕入れ値 ${yen(unitCost)}・売れるまで${Math.round(avgDays)}日（直近90日の実績・返金や月額登録料込み）→ 月${needUnits}個・${yen(needCost)}</div>
+    <div class="bud-title">💰 仕入れの段${st.start && ym < st.start ? `（${monLabel(st.start)}から）` : ""}</div>
+    ${steps}${brakeHtml}${resultHtml}
+    <div class="bud-big">今日：あと <b>${yen(leftCost)}</b>・約<b>${leftUnits}個</b><small>（1日の目安 ${yen(perDayCost)}・約${Math.round(perDayUnits)}個＝仕入れ対象 ${Math.ceil(perDayUnits / BUDGET_BUY_RATE)}件）</small></div>
+    <div class="bud-row">今週：<b>${yen(weekCost)}</b>／目安 ${yen(weekNeed)}${weekLeft > 0 ? `（日曜までにあと${yen(weekLeft)}）` : "（✅ 届きました）"}</div>
+    <div class="bud-row">今月：<b>${mon.count || 0}個・${yen(mon.cost || 0)}</b>／今日までの目安 ${yen(paceCost)}（${Math.round(ratio * 100)}%）</div>
+    ${mixHtml}${capHtml}${condHtml}
+    <div class="bud-note">目安に届かない日も、CやDのカードで埋めない。足りない分は今週の中で取り戻す。</div>
   </section>`;
 }
 
